@@ -227,7 +227,19 @@ var Api = (function () {
   }
 
   /* Sohbet için Pusher ayarlarını Kick'ten öğren; olmazsa bilinen değeri kullan. */
+  /* The chat server settings rarely change: the last ones are used right away (chat connects one
+     round trip sooner) and refreshed in the background at most once a day. */
   function chatConfig(channelId, cb) {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem('kickizle.pusher')); } catch (e) {}
+    if (saved && saved.key && saved.cluster) {
+      cb({ key: saved.key, cluster: saved.cluster });
+      if (Date.now() - (saved.at || 0) > 86400000) fetchChatConfig(channelId, function () {});
+      return;
+    }
+    fetchChatConfig(channelId, cb);
+  }
+  function fetchChatConfig(channelId, cb) {
     var fallback = { key: '34bf7a0ff419a2a775b9', cluster: 'us2' };
     var id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
       var r = Math.floor(Math.random() * 16); return (c === 'x' ? r : (r & 3 | 8)).toString(16);
@@ -239,6 +251,7 @@ var Api = (function () {
         for (var i = 0; i < items.length; i++) {
           var c = items[i].credentials || {};
           if (items[i].provider === 'pusher' && /^[a-zA-Z0-9]{8,64}$/.test(c.app_key || '') && /^[a-z0-9-]{1,24}$/.test(c.cluster || '')) {
+            try { localStorage.setItem('kickizle.pusher', JSON.stringify({ key: c.app_key, cluster: c.cluster, at: Date.now() })); } catch (e) {}
             cb({ key: c.app_key, cluster: c.cluster }); return;
           }
         }

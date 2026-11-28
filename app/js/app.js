@@ -240,6 +240,17 @@
     body.appendChild(sub);
     c.appendChild(body);
     c.onclick = function () { openChannel(x.slug, true); };
+    // Focused for a moment: fetch the channel (kept 2 min, so its page opens at once) and its live
+    // stream's playlists (so "Watch live" starts fast). One small request, only after a pause.
+    c.onfocusnav = function () {
+      clearTimeout(liveWarmTimer);
+      liveWarmTimer = setTimeout(function () {
+        if (Nav.getFocused() !== c) return;
+        Api.channel(x.slug, function (err, ch) {
+          if (!err && ch.live && Date.now() - ch.fetchedAt < 90000) Player.prefetch(ch.playbackUrl);
+        });
+      }, 600);
+    };
     return c;
   }
   function channelCard(x) {
@@ -326,8 +337,11 @@
     return c;
   }
   /* Load the next page when the focus gets near the end of a growing grid. */
+  var liveWarmTimer = null;
   function pagedCard(card, grid, state, loadMore) {
+    var warm = card.onfocusnav;
     card.onfocusnav = function () {
+      if (warm) warm();
       var cards = grid.children, idx = Array.prototype.indexOf.call(cards, card);
       if (state.hasMore && !state.loading && idx >= cards.length - 6) loadMore();
     };
@@ -374,22 +388,39 @@
   function checkRecentLive() {
     var list = Store.recent();
     if (splashOpen || current !== 'home' || !list.length || Date.now() - recentLive.at < 60000) return;
-    var my = ++recentLive.seq, res = {}, idx = 0, active = 0, finished = 0;
+    var my = ++recentLive.seq, res = {}, idx = 0, active = 0, finished = 0, ask = [];
     recentLive.at = Date.now();
+    // Already known without asking: channels in the home stream list are live; followed channels
+    // were just checked for the "followed live" row (live ones listed, the others offline).
+    var inHome = {}, followFresh = Date.now() - followCache.at < 60000, followed = {}, followLive = {};
+    home.items.forEach(function (x) { inHome[x.slug] = true; });
+    if (followFresh) {
+      followCache.key.split(',').forEach(function (sl) { if (sl) followed[sl] = true; });
+      followCache.items.forEach(function (x) { followLive[x.slug] = true; });
+    }
+    list.forEach(function (x) {
+      if (inHome[x.slug] || followLive[x.slug]) res[x.slug] = true;
+      else if (followed[x.slug]) res[x.slug] = false;
+      else ask.push(x.slug);
+    });
+    function show() {
+      recentLive.on = res;
+      var chips = el('recentList').children;
+      for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('is-live', !!res[chips[i].getAttribute('data-slug')]);
+    }
+    if (!ask.length) { show(); return; }
     function next() {
-      while (active < 4 && idx < list.length) {
+      while (active < 4 && idx < ask.length) {
         active++;
         (function (slug) {
           Api.livestream(slug, function (err, ls) {
             active--; finished++;
             if (my !== recentLive.seq) return;
             res[slug] = !err && !!ls;
-            if (finished < list.length) { next(); return; }
-            recentLive.on = res;
-            var chips = el('recentList').children;
-            for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('is-live', !!res[chips[i].getAttribute('data-slug')]);
+            if (finished < ask.length) { next(); return; }
+            show();
           });
-        }(list[idx++].slug));
+        }(ask[idx++]));
       }
     }
     next();
@@ -565,8 +596,9 @@
     cats.items = [];  // categories screen redraws with the new texts next time
   }
   function homeCard(x) {
-    var grid = el('liveGrid'), card = liveCard(x);
+    var grid = el('liveGrid'), card = liveCard(x), warm = card.onfocusnav;
     card.onfocusnav = function () {
+      if (warm) warm();
       var cards = grid.children, idx = Array.prototype.indexOf.call(cards, card);
       if (home.hasMore && !home.loading && idx >= cards.length - 4) loadLive(false);
     };

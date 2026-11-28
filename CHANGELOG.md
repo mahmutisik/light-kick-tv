@@ -5,6 +5,18 @@ File** → `LightKickTV.wgt` from the release. Followed channels, resume points 
 
 <!-- Each release's notes on GitHub are taken from its section below (scripts/release_notes.py). -->
 
+## v1.1.3
+
+- **Fewer requests on the home screen**: the live dot on recently watched channels no longer asks
+  Kick about channels that are already known: those in the home stream list (live) and followed
+  channels just checked for the "followed live" row. In testing, 5 checks instead of 7 at start-up.
+- **Live channel pages open at once**: a live card focused for 0.6 s fetches its channel (kept
+  2 minutes) and its stream's playlists, so the channel page shows immediately (70 ms in testing)
+  and "Watch live" starts fast.
+- **Chat connects sooner**: the chat server settings are remembered (refreshed once a day in the
+  background), so chat skips a request before connecting (about 1.0 s down to 0.7 s in testing),
+  and the chat server's address is looked up while the app starts.
+
 ## v1.1.2
 
 - **Live is about 10 s closer to real time**: live streams now play 6-10 s behind the live edge
