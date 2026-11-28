@@ -61,7 +61,7 @@ var Player = (function () {
     return video.currentTime;
   }
   function reachedStart() {
-    if (startTarget !== null && video.currentTime > 0 && Math.abs(video.currentTime - startTarget) < 3) startTarget = null;
+    if (startTarget !== null && video.currentTime > 0 && Math.abs(video.currentTime - startTarget) < 15) startTarget = null;
   }
   function updateProgress(at) {
     if (!isVod()) return;
@@ -147,6 +147,99 @@ var Player = (function () {
       xhr.send();
     } catch (e) {}
   }
+  /* Past broadcasts: when a card has been focused for a moment, its two playlists (the quality list
+     and the list of the quality it will start with, a few KB each, compressed) are fetched in the
+     background. Pressing OK then goes straight to the first video piece: no address lookup,
+     connection setup or two playlist round trips. They don't change, so they're kept 10 minutes. */
+  /* Progressive loading: a past broadcast's 10 s pieces start playing while they download, instead
+     of after the whole piece (10.5 MB at 1080p60) has arrived. Needs streaming fetch (Chromium 66+;
+     older TVs keep the normal loader). Only for Kick's past-broadcast server, which allows it
+     (Access-Control-Allow-Origin: *); live keeps the normal loader (2 s pieces anyway). */
+  var CAN_STREAM = (function () {
+    try { return !!(window.fetch && window.AbortController && window.ReadableStream && window.Request && new window.ReadableStream({})); }
+    catch (e) { return false; }
+  }());
+  /* Resuming: start at the beginning of the piece that holds the resume point (up to ~10 s earlier),
+     so the whole piece plays while the next one downloads, instead of stalling again right away.
+     hls.js does it in its one start-up seek (startOnSegmentBoundary), so playback starts once. */
+  var alignResume = false;
+  var vodCache = {}, VOD_CACHE_MS = 600000;
+  function vodCached(url) {
+    var hit = vodCache[url];
+    return hit && Date.now() - hit.at < VOD_CACHE_MS ? hit.text : null;
+  }
+  function vodPut(url, text) {
+    vodCache[url] = { text: text, at: Date.now() };
+    var keys = Object.keys(vodCache).sort(function (a, b) { return vodCache[b].at - vodCache[a].at; });
+    for (var i = 8; i < keys.length; i++) delete vodCache[keys[i]];  // the last few cards only
+  }
+  function fetchText(url, cb) {
+    var xhr = new XMLHttpRequest();
+    try {
+      xhr.open('GET', Api.proxied(url), true);
+      xhr.timeout = 8000;
+      xhr.onload = function () { cb(xhr.status >= 200 && xhr.status < 300 && xhr.responseText.indexOf('#EXTM3U') === 0 ? xhr.responseText : null); };
+      xhr.onerror = xhr.ontimeout = function () { cb(null); };
+      xhr.send();
+    } catch (e) { cb(null); }
+  }
+  /* The qualities in a master playlist: [{ height, bitrate, url }] */
+  function parseMaster(text, base) {
+    var lines = text.split(/\r?\n/), out = [];
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf('#EXT-X-STREAM-INF:') !== 0) continue;
+      var bw = /[:,]BANDWIDTH=(\d+)/.exec(lines[i]), res = /RESOLUTION=\d+x(\d+)/.exec(lines[i]);
+      var uri = '';
+      for (var j = i + 1; j < lines.length && !uri; j++) if (lines[j] && lines[j].charAt(0) !== '#') uri = lines[j];
+      if (!uri) continue;
+      try { uri = new URL(uri, base).href; } catch (e) {}
+      out.push({ height: res ? +res[1] : 0, bitrate: bw ? +bw[1] : 0, url: uri });
+    }
+    return out;
+  }
+  function prefetchVod(url) {
+    if (!url || vodCached(url)) return;
+    fetchText(url, function (master) {
+      if (!master) return;
+      vodPut(url, master);
+      var levels = parseMaster(master, url);
+      var pick = pickStartLevel(levels, true), lv = levels[pick.i];
+      if (lv && !vodCached(lv.url)) fetchText(lv.url, function (t) { if (t) vodPut(lv.url, t); });
+    });
+  }
+  /* Which quality to start with. A chosen quality is kept. On Automatic, live starts at the best
+     (2 s pieces), but a past broadcast's first piece is 10 s long (about 10.5 MB at 1080p60), so it
+     starts at the best quality whose first piece arrives in about 2.5 s at the connection speed
+     measured last time (unknown: assume 16 Mbit/s, i.e. 720p60); it moves up right after if the
+     connection allows. -> { i, fixed } */
+  var BW_KEY = 'kickizle.bw';
+  function pickStartLevel(levels, vod) {
+    var pref = Store.get('kickizle.quality', 'auto'), i, best = 0;
+    if (pref !== 'auto') for (i = 0; i < levels.length; i++) if (levels[i].height === pref) return { i: i, fixed: true };
+    for (i = 1; i < levels.length; i++) if (levels[i].height > levels[best].height || (levels[i].height === levels[best].height && levels[i].bitrate > levels[best].bitrate)) best = i;
+    if (!vod) return { i: best, fixed: false };
+    // Kick's declared bitrates aren't reliable (some recordings list 1080p below 720p), so a quality's
+    // weight is at least what that resolution typically needs; the tallest one that fits wins.
+    function weight(l) {
+      var h = l.height, typical = h >= 1080 ? 8500000 : h >= 720 ? 3500000 : h >= 480 ? 1500000 : 700000;
+      return Math.max(l.bitrate || 0, typical);
+    }
+    var cap = (Store.get(BW_KEY, 0) || 16000000) / 4, pick = -1, low = 0;
+    for (i = 0; i < levels.length; i++) {
+      if (weight(levels[i]) < weight(levels[low])) low = i;
+      if (weight(levels[i]) <= cap && (pick < 0 || levels[i].height > levels[pick].height ||
+          (levels[i].height === levels[pick].height && levels[i].bitrate > levels[pick].bitrate))) pick = i;
+    }
+    return { i: pick >= 0 ? pick : low, fixed: false };
+  }
+  var bwSavedAt = 0;
+  function saveBandwidth(force) {
+    if (!hls || !(hls.bandwidthEstimate > 0)) return;
+    var now = Date.now();
+    if (!force && now - bwSavedAt < 20000) return;
+    bwSavedAt = now;
+    Store.set(BW_KEY, Math.round(hls.bandwidthEstimate));
+  }
   function takePrefetched(url) {
     var hit = prefetched[url];
     delete prefetched[url];
@@ -158,7 +251,7 @@ var Player = (function () {
     var Base = Hls.DefaultConfig.loader;
     function Loader(config) { this.inner = new Base(config); this.stats = this.inner.stats; this.context = null; }
     Loader.prototype.load = function (context, config, callbacks) {
-      var text = context.type === 'manifest' ? takePrefetched(context.url) : null;
+      var text = (context.type === 'manifest' ? takePrefetched(context.url) : null) || vodCached(context.url);
       if (text) {
         var now = performance.now(), st = this.stats;
         st.loading.start = st.loading.first = st.loading.end = now;
@@ -196,11 +289,17 @@ var Player = (function () {
         maxBufferLength: isVod() ? 30 : 15, maxMaxBufferLength: isVod() ? 40 : 20, backBufferLength: isVod() ? 10 : 5,
         maxBufferSize: 40 * 1000 * 1000,
         // Bağlantı iyiyse en baştan yüksek kaliteyle başla (düşükten başlayıp aynı parçaları tekrar indirmesin).
-        abrEwmaDefaultEstimate: 8000000,
+        abrEwmaDefaultEstimate: Store.get(BW_KEY, 0) || 8000000,
         liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 12,
         manifestLoadingMaxRetry: 4, levelLoadingMaxRetry: 4, fragLoadingMaxRetry: 6
       };
       if (Api.DEV) cfg.xhrSetup = function (xhr, u) { xhr.open('GET', Api.proxied(u), true); };
+      if (alignResume && isVod() && !opts.rewind) cfg.startOnSegmentBoundary = true;
+      alignResume = false;  // only for this opening
+      if (CAN_STREAM && isVod() && /^https:\/\/stream\.kick\.com\//.test(url)) {
+        cfg.progressive = true;
+        if (Api.DEV) cfg.fetchSetup = function (context, init) { return new Request(Api.proxied(context.url), init); };
+      }
       cfg.startFragPrefetch = true;
       try { cfg.pLoader = makePlaylistLoader(); } catch (e) {}
       if (startPaused) { cfg.maxBufferLength = 1; cfg.maxMaxBufferLength = 1; }  // just the frame
@@ -220,20 +319,14 @@ var Player = (function () {
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
         levels = hls.levels || [];
         try { hls.subtitleTrack = -1; hls.subtitleDisplay = false; } catch (e) {}
-        var pref = Store.get('kickizle.quality', 'auto'), i;
-        if (pref !== 'auto') {
-          for (i = 0; i < levels.length; i++) if (levels[i].height === pref) { hls.currentLevel = i; break; }
-        } else {
-          // Otomatik: en yüksek kaliteden (1080p60) başla; bağlantı yetmezse hls.js kendisi düşürür.
-          var best = 0;
-          for (i = 1; i < levels.length; i++) if (levels[i].height > levels[best].height || (levels[i].height === levels[best].height && levels[i].bitrate > levels[best].bitrate)) best = i;
-          hls.startLevel = best;
-        }
+        var pick = pickStartLevel(levels, isVod());
+        if (pick.fixed) hls.currentLevel = pick.i; else hls.startLevel = pick.i;
         if (!startPaused) play();
         updateQualityText();
       });
       hls.on(Hls.Events.LEVEL_SWITCHED, updateQualityText);
       hls.on(Hls.Events.FRAG_BUFFERED, function (e, d) {
+        saveBandwidth(false);
         // Duraklatılmış sarmada hedef noktayı içeren parça geldiyse indirmeyi hemen kes.
         var f = d && d.frag;
         if (startPaused) {
@@ -370,6 +463,8 @@ var Player = (function () {
   function seekBy(dir) {
     if (!isVod()) return;
     if (opts.rewind && rewindLoading) { adjustRewind(dir); return; }
+    alignResume = false;  // a chosen spot is kept exactly
+    if (hls && hls.config.startOnSegmentBoundary) hls.config.startOnSegmentBoundary = false;
     startSeekSession();
     var step = seekStep();
     var d = duration(), base = position();
@@ -660,6 +755,7 @@ var Player = (function () {
     if (isVod()) {
       var r = Store.getResume(o.vodId);
       if (r && r.t) { startAt = r.t; toast(I18n.t('resumed', { t: fmt(r.t) })); }
+      alignResume = startAt > 0;
       clearInterval(saveTimer);
       saveTimer = setInterval(function () { if (opts && !video.paused) Store.setResume(opts.vodId, video.currentTime, duration()); }, 10000);
     }
@@ -676,9 +772,10 @@ var Player = (function () {
     clearInterval(saveTimer); clearTimeout(seekTimer); clearTimeout(osdTimer); clearTimeout(retryTimer); clearTimeout(waitTimer);
     clearInterval(viewersTimer);
     Chat.disconnect();
+    saveBandwidth(true);
     destroyHls();
     try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {}
-    rewind = null; rewindBusy = false; rewindLoading = false; startPaused = false; startTarget = null; liveArmed = false;
+    rewind = null; rewindBusy = false; rewindLoading = false; startPaused = false; startTarget = null; liveArmed = false; alignResume = false;
     seekOrigin = null; savedBackBuffer = null;
     opts = null;
   }
@@ -767,6 +864,6 @@ var Player = (function () {
     toastTimer = setTimeout(function () { t.classList.add('hidden'); }, ms || 3500);
   }
 
-  return { open: open, stop: stop, preload: preload, prefetch: prefetchManifest, handleKey: handleKey,
+  return { open: open, stop: stop, preload: preload, prefetch: prefetchManifest, prefetchVod: prefetchVod, handleKey: handleKey,
     pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, toast: toast, isOpen: function () { return !!opts; } };
 }());

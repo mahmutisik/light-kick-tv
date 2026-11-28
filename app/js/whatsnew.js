@@ -2,6 +2,31 @@
    a matching section to CHANGELOG.md. Languages missing from an entry fall back to English. */
 var WhatsNew = [
   {
+    v: '1.1.1',
+    items: {
+      en: ['Past broadcasts open much faster: the connection and playlists are prepared before you press OK, and the first piece matches your connection speed.',
+        'Past broadcasts start playing while their first piece is still downloading, and resuming starts a few seconds earlier so there is no second wait.'],
+      tr: ['Geçmiş yayınlar çok daha hızlı açılır: bağlantı ve listeler OK\'a basmadan hazırlanır, ilk parça bağlantı hızına göre seçilir.',
+        'Geçmiş yayınlar ilk parça daha inerken oynamaya başlar; kaldığın yerden açarken birkaç saniye önceden başlar, ikinci bekleme olmaz.'],
+      es: ['Las emisiones anteriores se abren mucho más rápido: la conexión y las listas se preparan antes de pulsar OK y el primer fragmento se ajusta a tu velocidad.',
+        'Las emisiones anteriores empiezan a reproducirse mientras se descarga el primer fragmento, y al reanudar empiezan unos segundos antes para evitar una segunda espera.'],
+      ar: ['البثوث السابقة تُفتح أسرع بكثير: يُجهَّز الاتصال والقوائم قبل الضغط على OK، ويُختار الجزء الأول حسب سرعة اتصالك.',
+        'تبدأ البثوث السابقة بالتشغيل أثناء تنزيل الجزء الأول، وعند الاستئناف تبدأ قبل ثوانٍ قليلة فلا يحدث انتظار ثانٍ.'],
+      pt: ['Transmissões anteriores abrem muito mais rápido: a conexão e as listas são preparadas antes do OK, e o primeiro trecho segue a sua velocidade.',
+        'As transmissões anteriores começam a tocar enquanto o primeiro trecho ainda baixa, e ao retomar começam alguns segundos antes para evitar uma segunda espera.'],
+      de: ['Vergangene Übertragungen starten viel schneller: Verbindung und Playlists werden vor dem OK vorbereitet, das erste Stück passt zu deiner Verbindung.',
+        'Vergangene Übertragungen starten schon, während das erste Stück noch lädt, und beim Fortsetzen ein paar Sekunden früher, damit kein zweites Warten folgt.'],
+      fr: ['Les diffusions passées s’ouvrent bien plus vite : la connexion et les listes sont prêtes avant OK, et le premier morceau suit votre débit.',
+        'Les diffusions passées démarrent pendant le téléchargement du premier morceau, et la reprise commence quelques secondes plus tôt pour éviter une seconde attente.'],
+      ru: ['Прошлые трансляции открываются гораздо быстрее: соединение и плейлисты готовятся до нажатия OK, а первый фрагмент подбирается под скорость сети.',
+        'Прошлые трансляции начинают играть, пока первый фрагмент ещё загружается, а при продолжении — на несколько секунд раньше, без повторного ожидания.'],
+      pl: ['Poprzednie transmisje otwierają się dużo szybciej: połączenie i listy są gotowe przed naciśnięciem OK, a pierwszy fragment dopasowuje się do prędkości łącza.',
+        'Poprzednie transmisje zaczynają grać, gdy pierwszy fragment jeszcze się pobiera, a wznowienie startuje kilka sekund wcześniej, bez drugiego czekania.'],
+      it: ['Le trasmissioni passate si aprono molto più in fretta: connessione e playlist sono pronte prima dell’OK e il primo pezzo segue la tua velocità.',
+        'Le trasmissioni passate partono mentre il primo pezzo si sta ancora scaricando, e la ripresa inizia qualche secondo prima per evitare una seconda attesa.']
+    }
+  },
+  {
     v: '1.1.0',
     items: {
       en: ['Resuming a past broadcast shows where you left off on the bar right away.',

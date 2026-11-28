@@ -291,8 +291,14 @@
     body.appendChild(sub);
     c.appendChild(body);
     c.onclick = function () { playVod(v); };
+    // Focused for a moment: get its playlists ready (not for a running stream: its list still grows).
+    if (!v.ongoing) c.onfocusnav = function () {
+      clearTimeout(vodWarmTimer);
+      vodWarmTimer = setTimeout(function () { if (Nav.getFocused() === c) Player.prefetchVod(v.source); }, 350);
+    };
     return c;
   }
+  var vodWarmTimer = null;
   function categoryCard(x) {
     var c = make('div', 'card focusable'), th = make('div', 'cat-thumb');
     bg(th, x.banner);
@@ -637,6 +643,8 @@
       var scs = current ? el(current).querySelectorAll('.scroller') : [];
       for (var i = 0; i < scs.length; i++) checkLazy(scs[i]);  // now load the thumbnails
       setTimeout(maybeShowNews, 400);
+      // Continue watching is right there: have the player library ready before it's needed.
+      if (Store.continueList(1).length) setTimeout(Player.preload, 3000);
       setTimeout(function () { checkUpdate(false); }, 4000);  // well after start-up
     }, 480);
   }

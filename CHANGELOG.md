@@ -5,6 +5,22 @@ File** → `LightKickTV.wgt` from the release. Followed channels, resume points 
 
 <!-- Each release's notes on GitHub are taken from its section below (scripts/release_notes.py). -->
 
+## v1.1.1
+
+- **Past broadcasts open much faster**:
+  - The connection to Kick's video server is set up while the app starts, not when you press OK.
+  - When a past broadcast's card (Continue watching or a channel page) is focused for a moment, its
+    playlists are fetched in the background, so OK goes straight to the first video piece.
+  - On Automatic quality the first 10-second piece is chosen by the connection speed measured last
+    time: a fast connection starts at 1080p60 as before; otherwise it starts at 720p60 (about 4 MB
+    instead of 10.5 MB) and moves up right after. A quality you picked is kept.
+  - The player library is prepared in the background when Continue watching is on the home screen.
+  - Progressive loading: a past broadcast's 10-second pieces start playing while they download
+    (TVs with Chromium 66+, i.e. Tizen 5.0 and newer; older TVs keep the previous loader). Showing a
+    still frame while seeking also stops downloading as soon as that frame is in.
+  - Resuming starts at the beginning of the piece holding your resume point (up to ~10 s earlier), so
+    playback doesn't stall again right after it begins.
+
 ## v1.1.0
 
 - **Top bar on every screen**: the Kick logo, Search, Categories, the stream filter and Settings stay

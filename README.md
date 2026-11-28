@@ -112,6 +112,9 @@ TV web engines are far weaker than a desktop browser, so the player is deliberat
 - **Memory while watching**: after 2 minutes in the player, the screens behind it let go of their
   images. The home list, outdated by then, is reloaded fresh when you return; a short look keeps
   everything as it was.
+- **Faster past broadcasts**: the video server connection is opened at start-up, a focused card's
+  playlists are fetched ahead, and on Automatic the first 10 s piece matches the last measured
+  connection speed (1080p60 on a fast line, otherwise 720p60 then up).
 - **Faster live start**: the stream's main playlist is fetched when a live channel page opens and a
   fresh stream link is reused, so "Watch live" waits for fewer requests (about 1.2 s down to
   0.7-0.9 s to the first picture in testing).
