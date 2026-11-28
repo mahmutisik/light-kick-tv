@@ -115,7 +115,8 @@ TV web engines are far weaker than a desktop browser, so the player is deliberat
 - **Faster past broadcasts**: the video server connection is opened at start-up, a focused card's
   playlists are fetched ahead, and on Automatic the first 10 s piece matches the last measured
   connection speed (1080p60 on a fast line, otherwise 720p60 then up).
-- **Faster live start**: the stream's main playlist is fetched when a live channel page opens and a
+- **Closer to live**: live plays 6-10 s behind the live edge (not the 18 s Kick's playlists would give), moving back after a stall and closer again when the connection is steady.
+- **Faster live start**: the channel page connects ahead to all three servers a live stream uses; the stream's main playlist is fetched when a live channel page opens and a
   fresh stream link is reused, so "Watch live" waits for fewer requests (about 1.2 s down to
   0.7-0.9 s to the first picture in testing).
 - **Faster start**: a splash (Kick's K and LIGHT) shows while the app connects and stays until the

@@ -2,6 +2,21 @@
    a matching section to CHANGELOG.md. Languages missing from an entry fall back to English. */
 var WhatsNew = [
   {
+    v: '1.1.2',
+    items: {
+      en: ['Live is about 10 seconds closer to real time, so picture and chat line up better, and it starts faster.'],
+      tr: ['Canlı yayın gerçek zamana yaklaşık 10 saniye daha yakın; görüntü ve sohbet daha uyumlu, açılış daha hızlı.'],
+      es: ['El directo va unos 10 segundos más cerca del tiempo real: imagen y chat coinciden mejor, y arranca más rápido.'],
+      ar: ['البث المباشر أقرب إلى الوقت الحقيقي بنحو 10 ثوانٍ، فتتوافق الصورة والدردشة أكثر ويبدأ أسرع.'],
+      pt: ['A transmissão ao vivo está cerca de 10 segundos mais perto do tempo real: imagem e chat combinam melhor, e começa mais rápido.'],
+      de: ['Live läuft etwa 10 Sekunden näher an Echtzeit: Bild und Chat passen besser zusammen, und der Start ist schneller.'],
+      fr: ['Le direct est environ 10 secondes plus proche du temps réel : image et chat sont mieux synchronisés, et il démarre plus vite.'],
+      ru: ['Эфир примерно на 10 секунд ближе к реальному времени: картинка и чат лучше совпадают, и запуск быстрее.'],
+      pl: ['Transmisja na żywo jest ok. 10 sekund bliżej czasu rzeczywistego: obraz i czat lepiej się zgadzają, a start jest szybszy.'],
+      it: ['La diretta è circa 10 secondi più vicina al tempo reale: immagine e chat combaciano meglio e parte più in fretta.']
+    }
+  },
+  {
     v: '1.1.1',
     items: {
       en: ['Past broadcasts open much faster: the connection and playlists are prepared before you press OK, and the first piece matches your connection speed.',

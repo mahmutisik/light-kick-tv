@@ -5,6 +5,18 @@ File** → `LightKickTV.wgt` from the release. Followed channels, resume points 
 
 <!-- Each release's notes on GitHub are taken from its section below (scripts/release_notes.py). -->
 
+## v1.1.2
+
+- **Live is about 10 s closer to real time**: live streams now play 6-10 s behind the live edge
+  instead of 18 s (Kick's playlists declare 6 s pieces although they are 2 s long, so "three pieces
+  behind" meant 18 s). Picture and chat line up much better.
+- **Adapts to the connection**: it starts where it settled last time (8 s the first time). A stall
+  moves it 2 s further back (at most 10 s); a minute without one moves it 1 s closer (at least 6 s).
+  It catches up by playing up to 8 % faster for a moment, so there's no jump.
+- **Faster live start**: a live stream comes from three servers; the channel page now connects to
+  all three ahead (it fetches the start quality's piece list and preconnects to the video host),
+  so "Watch live" doesn't wait for two more address lookups.
+
 ## v1.1.1
 
 - **Past broadcasts open much faster**:

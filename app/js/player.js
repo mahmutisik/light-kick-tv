@@ -142,6 +142,7 @@ var Player = (function () {
         if (xhr.status >= 200 && xhr.status < 300 && xhr.responseText.indexOf('#EXTM3U') === 0) {
           prefetched = {};  // keep only the latest one
           prefetched[url] = { text: xhr.responseText, at: Date.now() };
+          warmLiveServers(xhr.responseText, url);
         }
       };
       xhr.send();
@@ -240,6 +241,58 @@ var Player = (function () {
     bwSavedAt = now;
     Store.set(BW_KEY, Math.round(hls.bandwidthEstimate));
   }
+  /* A live stream comes from three servers: the quality list (fetched above), the piece lists and
+     the video pieces, each on its own host name. Fetching the start quality's piece list once opens
+     the second; a preconnect to the host in it opens the third. So "Watch live" doesn't wait for two
+     more address lookups (slow on TVs) and connection setups. The list itself isn't kept: live
+     lists change every 2 s. */
+  var warmed = {};
+  function preconnect(origin) {
+    if (!origin || warmed[origin] && Date.now() - warmed[origin] < 60000) return;
+    warmed[origin] = Date.now();
+    try {
+      var l = document.createElement('link');
+      l.rel = 'preconnect'; l.href = origin; l.crossOrigin = 'anonymous';
+      document.head.appendChild(l);
+      setTimeout(function () { if (l.parentNode) l.parentNode.removeChild(l); }, 30000);
+    } catch (e) {}
+  }
+  function warmLiveServers(master, url) {
+    var levels = parseMaster(master, url), lv = levels[pickStartLevel(levels, false).i];
+    if (!lv) return;
+    fetchText(lv.url, function (list) {
+      if (!list) return;
+      var m = /^(https?:\/\/[^\/\s]+)\//m.exec(list.replace(/^#.*$/mg, ''));
+      if (m) preconnect(m[1]);
+    });
+  }
+  /* How far behind live to play: starts where it settled last time (8 s the first time). A stall
+     moves it 2 s further back (at most 10 s); a minute without one moves it 1 s closer (at least
+     6 s). The player catches up gently (slightly faster playback), so the change isn't a jump. */
+  var LIVE_MIN = 6, LIVE_MAX = 10, LIVE_KEY = 'kickizle.liveLatency';
+  var liveTarget = Math.max(LIVE_MIN, Math.min(LIVE_MAX, Store.get(LIVE_KEY, 8) || 8));
+  var liveTimer = null, liveStallAt = 0, liveStartAt = 0;
+  function setLiveTarget(t) {
+    liveTarget = t;
+    Store.set(LIVE_KEY, t);
+    try { if (hls) hls.targetLatency = t; } catch (e) {}
+  }
+  function liveLatencyStart() {
+    clearInterval(liveTimer);
+    if (!opts || opts.kind !== 'live') return;
+    liveStartAt = liveStallAt = Date.now();
+    liveTimer = setInterval(function () {
+      if (!opts || opts.kind !== 'live' || !hls || video.paused || inBackground) return;
+      if (Date.now() - liveStallAt >= 60000 && liveTarget > LIVE_MIN) { setLiveTarget(liveTarget - 1); liveStallAt = Date.now(); }
+    }, 15000);
+  }
+  function liveStalled() {
+    if (!opts || opts.kind !== 'live' || video.paused || inBackground) return;
+    var now = Date.now();
+    liveStallAt = now;
+    if (now - liveStartAt < 5000) return;  // the first seconds always wait for data
+    if (liveTarget < LIVE_MAX) setLiveTarget(Math.min(LIVE_MAX, liveTarget + 2));
+  }
   function takePrefetched(url) {
     var hit = prefetched[url];
     delete prefetched[url];
@@ -290,7 +343,11 @@ var Player = (function () {
         maxBufferSize: 40 * 1000 * 1000,
         // Bağlantı iyiyse en baştan yüksek kaliteyle başla (düşükten başlayıp aynı parçaları tekrar indirmesin).
         abrEwmaDefaultEstimate: Store.get(BW_KEY, 0) || 8000000,
-        liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 12,
+        // Live: 6-10 s behind the live edge, adapting to the connection (see liveLatency below).
+        // (Kick's playlists declare 6 s pieces although they are 2 s long, so the default "3 pieces
+        // behind" meant 18 s.) Behind the target it plays up to 8 % faster to catch up; drifting past
+        // 24 s jumps back. hls.js's own stall back-off is off: ours is capped at 10 s.
+        liveSyncDuration: liveTarget, liveMaxLatencyDuration: 24, maxLiveSyncPlaybackRate: 1.08, liveSyncOnStallIncrease: 0,
         manifestLoadingMaxRetry: 4, levelLoadingMaxRetry: 4, fragLoadingMaxRetry: 6
       };
       if (Api.DEV) cfg.xhrSetup = function (xhr, u) { xhr.open('GET', Api.proxied(u), true); };
@@ -316,6 +373,7 @@ var Player = (function () {
           if (startAt > total - 3 || Math.abs(want - startAt) > 2) video.currentTime = want;
         });
       }
+      if (!isVod()) liveLatencyStart();
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
         levels = hls.levels || [];
         try { hls.subtitleTrack = -1; hls.subtitleDisplay = false; } catch (e) {}
@@ -346,6 +404,7 @@ var Player = (function () {
         if (frameOnly && video.paused && f && f.start <= video.currentTime + 0.1 && f.start + f.duration > video.currentTime) stopLoading();
       });
       hls.on(Hls.Events.ERROR, function (e, d) {
+        if (d && !d.fatal && d.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) liveStalled();
         if (!d || !d.fatal) return;
         if (d.type === Hls.ErrorTypes.NETWORK_ERROR && retries < 6) {
           retries++;
@@ -770,7 +829,7 @@ var Player = (function () {
     if (isVod() && at > 0) Store.setResume(opts.vodId, at, duration());
     pendingSeek = null;
     clearInterval(saveTimer); clearTimeout(seekTimer); clearTimeout(osdTimer); clearTimeout(retryTimer); clearTimeout(waitTimer);
-    clearInterval(viewersTimer);
+    clearInterval(viewersTimer); clearInterval(liveTimer);
     Chat.disconnect();
     saveBandwidth(true);
     destroyHls();
