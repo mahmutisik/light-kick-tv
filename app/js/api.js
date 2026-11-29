@@ -32,19 +32,24 @@ var Api = (function () {
   function get(url, cb) { return request('GET', url, null, cb); }
 
   /* Short-lived response cache: re-opening a channel within 2 minutes is instant and costs no
-     network or parsing. `fresh` skips it (e.g. right before playing, the stream token must be new). */
-  var cache = {}, CACHE_MS = 120000;
+     network or parsing. `fresh` skips it (e.g. right before playing, the stream token must be new).
+     A request already on its way is shared: opening a channel while its card's warm-up request is
+     still loading waits for that answer instead of asking again (just asked, so fresh enough too). */
+  var cache = {}, pending = {}, CACHE_MS = 120000;
   function cachedGet(url, cb, fresh) {
     var now = Date.now(), hit = cache[url];
     if (!fresh && hit && now - hit.at < CACHE_MS) { setTimeout(function () { cb(null, hit.data, hit.at); }, 0); return null; }
+    if (pending[url]) { pending[url].push(cb); return null; }
+    pending[url] = [cb];
     return get(url, function (err, data) {
-      var at = Date.now();
+      var at = Date.now(), waiting = pending[url] || [];
+      delete pending[url];
       if (!err) {
         cache[url] = { at: at, data: data };
         var keys = Object.keys(cache);
         if (keys.length > 40) keys.forEach(function (k) { if (Date.now() - cache[k].at >= CACHE_MS) delete cache[k]; });
       }
-      cb(err, data, at);
+      waiting.forEach(function (f) { f(err, data, at); });
     });
   }
 
@@ -107,7 +112,9 @@ var Api = (function () {
         thumb: ls ? pickImage(ls.thumbnail, 480) : '',
         category: ls && ls.categories && ls.categories[0] ? ls.categories[0].name : '',
         started: ls ? ls.start_time || ls.created_at || '' : '',
-        isMature: !!(ls && ls.is_mature)
+        isMature: !!(ls && ls.is_mature),
+        verified: !!d.verified, bio: u.bio || '',
+        socials: { instagram: u.instagram, twitter: u.twitter, youtube: u.youtube, tiktok: u.tiktok, discord: u.discord, facebook: u.facebook }
       });
     }, fresh);
   }

@@ -24,21 +24,23 @@ those TVs. It also adds the thing the other TV apps were missing: **past broadca
   search box
 - **Games & categories**: browse every category, most watched first, and open one to see its live
   streams (most viewers first, in the languages chosen in the home filter)
-- **Channel page** with the live stream, the full list of **past broadcasts** and the channel's
-  most viewed **clips**
+- **Channel page** with the live stream, the full list of **past broadcasts**, the channel's
+  most viewed **clips** and an About section (description, verified mark, accounts elsewhere)
 - **Know when a stream starts**: an offline channel's page checks every 15 s while it's open; when
   the stream starts, "Watch live" appears and a message says so (nothing plays by itself)
 - **Rewind live streams**: press ← while watching live to go back into the running stream's
   recording; seek and pause as in a past broadcast, seek to the end to return to live. Chat closes
   while rewinding and comes back with live.
-- **Seeking that respects the TV**: pressing ← / → pauses the video and shows the target frame;
-  press OK to continue from there (see [Performance](#performance))
+- **Seeking that respects the TV**: pressing ← / → pauses the video and shows the target frame
+  (landing where one of the broadcast's pieces starts, so it shows sooner); press OK to continue
+  from there (see [Performance](#performance))
+- **Playback speed** for past broadcasts (0.75x to 2x), next to the quality menu
 - **Resume** past broadcasts where you left off, with a progress bar on each card
 - **Quality menu** (Automatic / 1080p60 / 720p60 / …). Automatic starts at the best quality and steps
   down only if the network can't keep up. Your choice is remembered.
 - **Live chat** (read-only) with Kick emotes, toggled with ↓; opens with the last ~25 messages
 - **Follow channels** without a Kick account. The Following button in the top bar shows how many
-  of them are live.
+  of them are live, and the home screen tells you when one of them goes live.
 - **Recently watched** channels
 - **Profiles** (up to 5; the first is created on first start, chosen after the splash when there are more): each has its own follows, recently watched,
   Continue watching, resume points, searches, filter and interface language; 10 pictures to choose

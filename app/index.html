@@ -7,6 +7,7 @@
   <!-- Start connecting to Kick's servers right away (DNS + TCP + TLS), while the splash is showing,
        so the first API call and thumbnails don't each pay for the connection setup. -->
   <link rel="preconnect" href="https://web.kick.com" crossorigin>
+  <link rel="preconnect" href="https://web.kick.com">
   <link rel="preconnect" href="https://kick.com" crossorigin>
   <link rel="preconnect" href="https://images.kick.com">
   <link rel="preconnect" href="https://files.kick.com">
@@ -43,7 +44,7 @@
         </div>
         <div id="recentWrap" class="section hidden">
           <h2 data-i18n="recentChannels"></h2>
-          <div class="chips" id="recentList"></div>
+          <div class="chips hrow" id="recentList"></div>
         </div>
         <div class="section">
           <h2 id="liveTitle"></h2>
@@ -97,9 +98,13 @@
         <div class="channel-head">
           <img id="chAvatar" class="avatar big" alt="">
           <div class="channel-info">
-            <div class="channel-name"><span id="chName"></span> <span id="chLive" class="badge live hidden">LIVE</span> <span id="chMature" class="badge mature-inline hidden" data-i18n="matureBadge"></span></div>
+            <div class="channel-name"><span id="chName"></span> <span id="chVerified" class="verified hidden">✓</span> <span id="chLive" class="badge live hidden">LIVE</span> <span id="chMature" class="badge mature-inline hidden" data-i18n="matureBadge"></span></div>
             <div class="muted" id="chMeta"></div>
             <div class="channel-title" id="chTitle"></div>
+            <div class="channel-about hidden" id="chAbout">
+              <div class="channel-bio" id="chBio"></div>
+              <div class="channel-socials" id="chSocials"></div>
+            </div>
             <div class="actions">
               <button class="btn primary focusable hidden" id="btnWatchLive" data-i18n="watchLive"></button>
               <button class="btn focusable hidden" id="btnFollow"></button>
@@ -243,8 +248,8 @@
         <div class="next-up-hint" data-i18n="nextHint"></div>
       </div>
       <div id="qualityMenu" class="menu hidden">
-        <h3 data-i18n="quality"></h3>
-        <div id="qualityList"></div>
+        <div class="menu-col"><h3 data-i18n="quality"></h3><div id="qualityList"></div></div>
+        <div class="menu-col hidden" id="speedCol"><h3 data-i18n="speed"></h3><div id="speedList"></div></div>
       </div>
     </section>
 
@@ -296,6 +301,14 @@
     </div>
 
     <div id="toast" class="toast hidden"></div>
+    <!-- A followed channel went live (home screen): OK watches it -->
+    <div id="liveNotice" class="live-notice hidden">
+      <div id="liveNoticePic"></div>
+      <div>
+        <div class="live-notice-title" id="liveNoticeTitle"></div>
+        <div class="live-notice-hint" id="liveNoticeHint"></div>
+      </div>
+    </div>
 
     <!-- Start-up splash: visible as soon as the page is parsed, removed by app.js once the
          home screen is ready (at least ~1 s; if the list fails or takes over 10 s it shows an error and OK retries). -->
@@ -314,9 +327,8 @@
   <script src="js/store.js"></script>
   <script src="js/api.js"></script>
   <script src="js/nav.js"></script>
-  <script src="js/chat.js"></script>
-  <script src="js/player.js"></script>
-  <script src="js/whatsnew.js"></script>
+  <!-- js/chat.js, js/player.js and js/whatsnew.js are loaded by app.js right after the first
+       request to Kick has gone out (they aren't needed for the first screen). -->
   <script src="js/app.js"></script>
 </body>
 </html>

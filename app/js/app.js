@@ -3,6 +3,8 @@
   'use strict';
   var K = Nav.KEY;
   var stack = [], current = null, lastBackAt = 0;
+  function now() { return window.performance && performance.now ? performance.now() : 0; }
+  function toast(msg, ms) { if (window.Player) Player.toast(msg, ms); }
   // Stream languages offered in the filter (Kick language codes, shown in their own language).
   var LANGS = I18n.languages();
   // Profiles: the lists kept so far become the first profile's; the last used one is loaded.
@@ -219,7 +221,7 @@
       return;
     }
     lastBackAt = now;
-    Player.toast(I18n.t('exitHint'));
+    toast(I18n.t('exitHint'));
   }
 
   /* Kick's times: "2026-11-28 16:34:52" (UTC) or ISO with a zone. -> ms, or NaN */
@@ -255,18 +257,23 @@
     c.appendChild(body);
     c.setAttribute('data-slug', x.slug);
     c.onclick = function () { openChannel(x.slug, true); };
-    // Focused for a moment: fetch the channel (kept 2 min, so its page opens at once) and its live
-    // stream's playlists (so "Watch live" starts fast). One small request, only after a pause.
+    warmOnDwell(c, x.slug, true);
+    return c;
+  }
+  /* Focused for a moment (0.6 s): fetch the channel and its past broadcasts (kept 2 min, so its page
+     opens complete at once) and, for a live card, its stream's playlists (so "Watch live" starts
+     fast). Two small requests, only after a pause on the card. */
+  function warmOnDwell(c, slug, live) {
     c.onfocusnav = function () {
       clearTimeout(liveWarmTimer);
       liveWarmTimer = setTimeout(function () {
         if (Nav.getFocused() !== c) return;
-        Api.channel(x.slug, function (err, ch) {
-          if (!err && ch.live && Date.now() - ch.fetchedAt < 90000) Player.prefetch(ch.playbackUrl);
+        Api.channel(slug, function (err, ch) {
+          if (live && !err && ch.live && Date.now() - ch.fetchedAt < 90000) Player.prefetch(ch.playbackUrl);
         });
+        Api.videos(slug, function () {});
       }, 600);
     };
-    return c;
   }
   function channelCard(x) {
     var c = make('div', 'card focusable');
@@ -278,6 +285,7 @@
     body.appendChild(make('div', 'card-sub', I18n.t('followers', { n: I18n.number(x.followers) })));
     c.appendChild(body);
     c.onclick = function () { openChannel(x.slug, x.live); };
+    warmOnDwell(c, x.slug, false);
     return c;
   }
   function vodDate(s) {
@@ -393,6 +401,7 @@
       chip.appendChild(avatar(x.pic, x.name));
       chip.appendChild(make('span', '', x.name));
       chip.onclick = function () { openChannel(x.slug, false); };
+      warmOnDwell(chip, x.slug, false);
       box.appendChild(chip);
     });
     observeImages(box);
@@ -425,7 +434,7 @@
     }
     if (!ask.length) { show(); return; }
     function next() {
-      while (active < 4 && idx < ask.length) {
+      while (active < 10 && idx < ask.length) {
         active++;
         (function (slug) {
           Api.livestream(slug, function (err, ls) {
@@ -552,6 +561,7 @@
     body.appendChild(make('div', 'card-sub', lastLiveText(ts)));
     c.appendChild(body);
     c.onclick = function () { openChannel(f.slug, false); };
+    warmOnDwell(c, f.slug, false);
     return c;
   }
   function drawFollowedScreen(live, off) {
@@ -590,7 +600,7 @@
   function unfollowFromList(slug, name, card) {
     var box = card.parentNode, idx = Array.prototype.indexOf.call(box.children, card);
     Store.unfollow(slug);
-    Player.toast(I18n.t('unfollowedToast', { name: name }));
+    toast(I18n.t('unfollowedToast', { name: name }));
     var keep = function (x) { return x.slug !== slug; };
     followCache.items = (followCache.items || []).filter(keep);
     followCache.off = (followCache.off || []).filter(keep);
@@ -615,7 +625,7 @@
     var my = ++followSeq, live = [], off = [], failed = {}, idx = 0, active = 0, finished = 0;
     if (!quiet && !el('followedLive').children.length && !el('followedOff').children.length) el('followedNote').textContent = I18n.t('loading');
     function next() {
-      while (active < 4 && idx < list.length) {
+      while (active < 10 && idx < list.length) {
         active++;
         (function (f) {
           Api.livestream(f.slug, function (err, ls) {
@@ -629,8 +639,13 @@
             var last = Store.pget('lastlive', {}) || {};
             live.forEach(function (x) { last[x.slug] = Date.now(); });  // live now
             Store.pset('lastlive', last);
+            // Offline at the last check (in this profile, same list) and live now: say so.
+            var was = {}, prev = followCache;
+            if (prev.off && prev.key === key) prev.off.forEach(function (x) { if (!(prev.failed || {})[x.slug]) was[x.slug] = true; });
+            var started = live.filter(function (x) { return was[x.slug]; });
             followCache = { at: Date.now(), key: key, items: live, failed: failed, off: off };
             updateFollowCount();
+            if (started.length) showLiveNotice(started);
             if (current === 'followed') drawFollowedScreen(live, off);
             if (!quiet) fetchLastLive(my, off);
           });
@@ -644,7 +659,7 @@
     var ask = off.filter(function (f) { return !last[f.slug] || now - last[f.slug] > 6 * 3600000; });
     var idx = 0, active = 0, done = 0, changed = false;
     function step() {
-      while (active < 3 && idx < ask.length) {
+      while (active < 6 && idx < ask.length) {
         active++;
         (function (f) {
           Api.videos(f.slug, function (err, vods) {
@@ -738,6 +753,7 @@
       el('searchInput').value = ''; el('searchGrid').innerHTML = ''; el('searchCats').innerHTML = '';
       el('searchCatWrap').classList.add('hidden'); el('searchChanTitle').classList.add('hidden');
       el('followedLive').innerHTML = ''; el('followedOff').innerHTML = '';
+      cats.items = [];  // drawn again with this profile's 18+ setting (from the copy kept on the TV)
     }
     recentLive.at = 0;
     updateBarAvatar();
@@ -793,7 +809,7 @@
   }
   function openProfileEditNow(id) {
     var p = id ? profileById(id) : null, count = Store.profiles().length;
-    if (!p && count >= Store.MAX_PROFILES) { Player.toast(I18n.t('profileLimit', { n: Store.MAX_PROFILES })); return; }
+    if (!p && count >= Store.MAX_PROFILES) { toast(I18n.t('profileLimit', { n: Store.MAX_PROFILES })); return; }
     editId = p ? p.id : null;
     editAvatar = p ? p.avatar : nextFreeAvatar();
     el('profileEditTitle').textContent = I18n.t(setupMode ? 'setupTitle' : p ? 'editProfile' : 'newProfile');
@@ -843,7 +859,7 @@
       Store.updateProfile(id, name, editAvatar, editPin);
     } else {
       id = Store.createProfile(name, editAvatar, editPin);
-      if (id === null) { Player.toast(I18n.t('profileLimit', { n: Store.MAX_PROFILES })); return; }
+      if (id === null) { toast(I18n.t('profileLimit', { n: Store.MAX_PROFILES })); return; }
       pinPassed(id);
     }
     var tile = document.createElement('div'); tile.setAttribute('data-id', String(id));
@@ -1022,6 +1038,41 @@
     loadFollowed(true, true);
   }
 
+  /* ---------- "X went live" ----------
+     The live count's own checks (on the home screen, at most every 5 minutes) notice a followed
+     channel that was offline last time and is live now: a notice for 8 s. OK watches it (several:
+     opens Following), Back closes it, an arrow key closes it and moves as usual. No extra requests. */
+  var liveNotice = null;
+  function showLiveNotice(list) {
+    if (current !== 'home' || filterOpen || newsOpen || confirmOpen || pinOpen) return;
+    hideLiveNotice();
+    var first = list[0], pic = el('liveNoticePic');
+    pic.innerHTML = '';
+    pic.appendChild(avatar(first.pic, first.name));
+    el('liveNoticeTitle').textContent = list.length === 1 ? I18n.t('noticeLive', { name: first.name })
+      : I18n.t('noticeLiveMore', { name: first.name, n: list.length - 1 });
+    el('liveNoticeHint').textContent = I18n.t(list.length === 1 ? 'noticeWatch' : 'noticeOpenFollowed');
+    liveNotice = { list: list, timer: setTimeout(hideLiveNotice, 8000) };
+    el('liveNotice').classList.remove('hidden');
+  }
+  function hideLiveNotice() {
+    if (!liveNotice) return;
+    clearTimeout(liveNotice.timer);
+    liveNotice = null;
+    el('liveNotice').classList.add('hidden');
+  }
+  function actOnLiveNotice() {
+    var list = liveNotice ? liveNotice.list : [];
+    hideLiveNotice();
+    if (list.length > 1) { openFollowed(); return; }
+    var slug = list[0] && list[0].slug;
+    if (!slug) return;
+    Api.channel(slug, function (err, ch) {
+      if (current !== 'home') return;
+      if (!err && ch.live) startLive(ch); else openChannel(slug, false);
+    }, true);
+  }
+
   /* ---------- A small yes/no dialog ---------- */
   var confirmOpen = false, confirmYesFn = null, confirmReturn = null;
   function confirmAsk(text, yesLabel, onYes) {
@@ -1117,7 +1168,7 @@
 
   /* ---------- Start-up splash ---------- */
   var splashOpen = !!document.getElementById('splash');
-  var splashError = false, splashWatch = null, START_TIMEOUT_MS = 10000;
+  var splashError = false, splashWatch = null, START_TIMEOUT_MS = 25000;  // some TVs take ~10 s to reach Kick the first time (slow DNS)
   function watchStart() {
     clearTimeout(splashWatch);
     splashWatch = setTimeout(function () { if (splashOpen && home.loading) showSplashError(); }, START_TIMEOUT_MS);
@@ -1158,15 +1209,37 @@
       var scs = current ? el(current).querySelectorAll('.scroller') : [];
       for (var i = 0; i < scs.length; i++) checkLazy(scs[i]);  // now load the thumbnails
       setTimeout(function () { checkUpdate(false); }, 4000);  // well after start-up
-      maybeShowNews();  // a profile opened straight away reached home while the splash was still fading
-    }, 480);
+      setTimeout(refreshCatsCopy, 6000);  // games & categories: a fresh copy for later
+      // A profile opened straight away reached home while the splash was still fading: these waited.
+      maybeShowNews();
+      checkRecentLive();
+    }, 300);
   }
-  // Called when the first live list request finishes: keep the splash up at least ~1 s overall,
-  // so on a fast connection the logo still finishes its fade-in and shows for a moment.
+  // Called when the first live list request finishes: keep the splash up at least 0.6 s overall
+  // (the logo has faded in by then), and until the player's files have loaded.
   function homeReady() {
-    var shown = window.performance && performance.now ? performance.now() : 0;
-    setTimeout(hideSplash, Math.max(0, 1000 - shown));
+    whenLate(function () { setTimeout(hideSplash, Math.max(0, 600 - now())); });
   }
+  /* Not needed for the first screen: the player (with chat) and the "What's new" texts. They load
+     right after the live list has been asked for, so the TV reads them while Kick answers. */
+  var lateReady = false, lateWaiting = [];
+  function loadLateScripts() {
+    var files = ['js/chat.js', 'js/player.js', 'js/whatsnew.js'], left = files.length;
+    files.forEach(function (src) {
+      var sc = document.createElement('script');
+      sc.src = src;
+      sc.async = false;  // in this order (player.js uses chat.js)
+      sc.onload = sc.onerror = function () {
+        if (--left) return;
+        lateReady = true;
+        var w = lateWaiting; lateWaiting = [];
+        w.forEach(function (f) { f(); });
+        maybeShowNews();
+      };
+      document.body.appendChild(sc);
+    });
+  }
+  function whenLate(fn) { if (lateReady) fn(); else lateWaiting.push(fn); }
 
   /* ---------- Games & categories ---------- */
   function openCategories() {
@@ -1174,7 +1247,38 @@
     if (current === 'category' && stack.length && stack[stack.length - 1].id === 'categories') { back(); return; }
     go('categories');
     if (cats.items.length) { Nav.setScope(el('categories')); return; }
+    var copy = Store.get(CATS_KEY, null);
+    if (copy && copy.items && copy.items.length) { showCatsFirstPage(copy); focusInto('categories'); return; }
     loadCategories(true);
+  }
+  /* The first page of games & categories is kept on the TV (they change slowly), so the screen fills
+     at once even right after start; a fresh copy is fetched quietly a few seconds after start. */
+  var CATS_KEY = 'kickizle.cats';
+  function keepCatsCopy(res) { Store.set(CATS_KEY, { at: Date.now(), items: res.items, next: res.next }); }
+  function showCatsFirstPage(res) {
+    cats.seq++; cats.loading = false; cats.page = 1; cats.items = [];
+    el('catGrid').innerHTML = ''; el('catNote').textContent = ''; el('categoriesScroll').scrollTop = 0;
+    addCatsPage(res);
+  }
+  function refreshCatsCopy() {
+    Api.categories(1, function (err, res) {
+      if (err || !res || !res.items.length) return;
+      keepCatsCopy(res);
+      // Not while its screens are open or can be gone back to (their cards would change under the focus).
+      var inUse = current === 'categories' || current === 'category' || stack.some(function (s) { return s.id === 'categories'; });
+      if (!inUse && !cats.loading) showCatsFirstPage(res);
+    });
+  }
+  function addCatsPage(res) {
+    var grid = el('catGrid'), seen = {};
+    cats.items.forEach(function (x) { seen[x.id] = true; });
+    var fresh = res.items.filter(function (x) { return !seen[x.id] && !(home.filter.hideMature && x.isMature); });
+    cats.items = cats.items.concat(fresh);
+    cats.page = res.next || cats.page;
+    cats.hasMore = !!res.next && fresh.length > 0 && cats.items.length < MAX_CARDS;
+    fresh.forEach(function (x) { grid.appendChild(pagedCard(categoryCard(x), grid, cats, function () { loadCategories(false); })); });
+    observeImages(grid);
+    if (!cats.items.length) el('catNote').textContent = I18n.t('noResults');
   }
   function loadCategories(reset) {
     if (cats.loading && !reset) return;
@@ -1182,20 +1286,14 @@
     if (reset) { cats.page = 1; cats.items = []; grid.innerHTML = ''; el('categoriesScroll').scrollTop = 0; }
     cats.loading = true;
     note.innerHTML = ''; note.textContent = I18n.t('loading');
-    Api.categories(cats.page, function (err, res) {
+    var page = cats.page;
+    Api.categories(page, function (err, res) {
       if (my !== cats.seq) return;
       cats.loading = false;
       note.textContent = '';
       if (err) { note.appendChild(retryButton(function () { loadCategories(false); })); focusInto('categories'); return; }
-      var seen = {};
-      cats.items.forEach(function (x) { seen[x.id] = true; });
-      var fresh = res.items.filter(function (x) { return !seen[x.id] && !(home.filter.hideMature && x.isMature); });
-      cats.items = cats.items.concat(fresh);
-      cats.page = res.next || cats.page;
-      cats.hasMore = !!res.next && fresh.length > 0 && cats.items.length < MAX_CARDS;
-      fresh.forEach(function (x) { grid.appendChild(pagedCard(categoryCard(x), grid, cats, function () { loadCategories(false); })); });
-      observeImages(grid);
-      if (!cats.items.length) note.textContent = I18n.t('noResults');
+      if (page === 1) keepCatsCopy(res);
+      addCatsPage(res);
       focusInto('categories');
     });
   }
@@ -1335,6 +1433,8 @@
     el('chTitle').textContent = '';
     el('chLive').classList.add('hidden');
     el('chMature').classList.add('hidden');
+    el('chVerified').classList.add('hidden');
+    el('chAbout').classList.add('hidden');
     el('btnWatchLive').classList.add('hidden');
     el('btnFollow').classList.add('hidden');
     el('vodGrid').innerHTML = '';
@@ -1413,8 +1513,25 @@
     el('chMeta').textContent = I18n.t('followers', { n: I18n.number(ch.followers) }) +
       (ch.live ? ' · ' + I18n.t('viewers', { n: I18n.number(ch.viewers) }) + (ch.category ? ' · ' + ch.category : '') : ' · ' + I18n.t('offline'));
     el('chTitle').textContent = ch.title;
+    el('chVerified').classList.toggle('hidden', !ch.verified);
+    var soc = socialsText(ch.socials || {});
+    el('chBio').textContent = ch.bio || '';
+    el('chSocials').textContent = soc;
+    el('chAbout').classList.toggle('hidden', !ch.bio && !soc);
     el('btnWatchLive').classList.toggle('hidden', !ch.live);
     if (ch.live && Date.now() - ch.fetchedAt < 90000) Player.prefetch(ch.playbackUrl);
+  }
+
+  /* The channel's accounts elsewhere, as text (a TV can't open them): "Instagram @x  ·  X @y ...". */
+  function socialsText(s) {
+    var out = [];
+    [['instagram', 'Instagram'], ['twitter', 'X'], ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['discord', 'Discord'], ['facebook', 'Facebook']].forEach(function (p) {
+      var v = String(s[p[0]] || '').replace(/^https?:\/\/[^\/]+\//, '').replace(/\/+$/, '').replace(/^@/, '');
+      if (!v) return;
+      if (/^(channel|c|user)\//.test(v) || v.length > 40) { out.push(p[1]); return; }  // an id, not a name
+      out.push(p[1] + ' ' + (p[0] === 'discord' ? v : '@' + v));
+    });
+    return out.join('  \u00b7  ');
   }
 
   /* Offline channel: while its page is open (and the app is in front), ask every 15 s whether the
@@ -1441,7 +1558,7 @@
         showChannelInfo(ch);
         var f = Nav.getFocused();
         if (current === 'channel' && (!f || f === el('btnFollow'))) Nav.focus(el('btnWatchLive'));
-        Player.toast(I18n.t('wentLive', { name: ch.name }), 6000);
+        toast(I18n.t('wentLive', { name: ch.name }), 6000);
       }, true);
     });
   }
@@ -1453,8 +1570,8 @@
   function toggleFollow() {
     var ch = chan.data;
     if (!ch) return;
-    if (Store.isFollowed(ch.slug)) { Store.unfollow(ch.slug); Player.toast(I18n.t('unfollowedToast', { name: ch.name })); }
-    else { Store.follow({ slug: ch.slug, name: ch.name, pic: ch.pic }); Player.toast(I18n.t('followedToast', { name: ch.name })); }
+    if (Store.isFollowed(ch.slug)) { Store.unfollow(ch.slug); toast(I18n.t('unfollowedToast', { name: ch.name })); }
+    else { Store.follow({ slug: ch.slug, name: ch.name, pic: ch.pic }); toast(I18n.t('followedToast', { name: ch.name })); }
     followCache.at = 0;
     updateFollowBtn();
   }
@@ -1472,11 +1589,11 @@
     var slug = chan.slug, d = chan.data;
     // A link fetched less than 90 s ago is still valid (Kick's links last ~10 min): start right away.
     if (d && d.live && d.playbackUrl && Date.now() - d.fetchedAt < 90000) { startLive(d); return; }
-    Player.toast(I18n.t('loadingStream'));
+    toast(I18n.t('loadingStream'));
     // Yayın linkindeki anahtar kısa ömürlü; izlemeden hemen önce tazele.
     Api.channel(slug, function (err, ch) {
       if (current !== 'channel' || chan.slug !== slug) return;
-      if (err || !ch.live) { Player.toast(err ? I18n.t('loadFailed') : I18n.t('offline')); return; }
+      if (err || !ch.live) { toast(err ? I18n.t('loadFailed') : I18n.t('offline')); return; }
       chan.data = ch;
       startLive(ch);
     }, true);
@@ -1577,7 +1694,7 @@
       if (isNewer(u.latest, appVersion) && u.notified !== u.latest) {
         u.notified = u.latest;
         Store.set('kickizle.update', u);
-        Player.toast(I18n.t('updateAvailable', { v: u.latest }), 8000);
+        toast(I18n.t('updateAvailable', { v: u.latest }), 8000);
       }
     }
     if (!force && u.at && Date.now() - u.at < UPDATE_MS) { decide(); return; }
@@ -1595,9 +1712,10 @@
      interface language). A first install shows nothing. Settings > About opens it again. */
   var newsChecked = false;
   function newsSince(seen) {
-    return (window.WhatsNew || []).filter(function (e) {
+    var list = (window.WhatsNew || []).filter(function (e) {
       return (!seen || isNewer(e.v, seen)) && !isNewer(e.v, appVersion);
-    }).slice(0, 2);  // at most the last two versions, so the panel fits the screen
+    }).slice(0, 2);  // at most the last two versions (openNews drops the older one if they don't fit)
+    return list;
   }
   function openNews(entries) {
     if (!entries.length) return;
@@ -1612,6 +1730,10 @@
     newsReturn = Nav.getFocused();
     newsOpen = true;
     el('newsLayer').classList.remove('hidden');
+    // Two versions too tall for the screen: only the newest one.
+    var panel = el('newsOk').parentNode;
+    while (panel && panel.parentNode !== el('newsLayer')) panel = panel.parentNode;
+    if (entries.length > 1 && panel && panel.getBoundingClientRect().height > 1000) { newsOpen = false; openNews(entries.slice(0, 1)); return; }
     Nav.setScope(el('newsLayer'), el('newsOk'));
   }
   function closeNews() {
@@ -1620,7 +1742,7 @@
     Nav.setScope(el(current), newsReturn);
   }
   function maybeShowNews() {
-    if (newsChecked || !appVersion || splashOpen) return;
+    if (newsChecked || !appVersion || splashOpen || !window.WhatsNew) return;
     if (current !== 'home' || filterOpen || newsOpen) return;  // tried again when back on home
     newsChecked = true;
     var seen = Store.get('kickizle.seenVersion', null);
@@ -1648,6 +1770,11 @@
       return;
     }
     if (current === 'player') { if (Player.handleKey(code)) e.preventDefault(); return; }
+    if (liveNotice) {
+      if (code === K.ENTER) { actOnLiveNotice(); e.preventDefault(); return; }
+      if (Nav.isBack(code)) { hideLiveNotice(); e.preventDefault(); return; }
+      hideLiveNotice();  // anything else: the notice goes, the key does what it always does
+    }
     if (newsOpen) {
       if (code === K.ENTER) closeNews();
       else if (Nav.isBack(code)) closeNews();
@@ -1714,6 +1841,11 @@
 
   /* ---------- Başlangıç ---------- */
   function init() {
+    // First of all, ask Kick for the live list: on the TV the answer takes seconds, and everything
+    // below (drawing the home screen, registering the remote's keys...) is done while it comes.
+    askFirst();
+    // The remote's media and number keys: the TV's key service is slow to start the first time,
+    // so it's asked only now (Back and OK work without it; the PIN pad needs the numbers later).
     Nav.registerKeys();
     Nav.onFocus(function (node) { checkLazy(scrollerOf(node)); });
     I18n.apply();
@@ -1759,6 +1891,7 @@
 
     document.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', function () {
+      if (!window.Player) return;
       if (document.hidden) { hiddenAt = Date.now(); Player.pauseForBackground(); }
       else if (!lockIfAway()) Player.resumeFromBackground();
     });
@@ -1776,12 +1909,20 @@
     });
 
     showScreen('home', el('btnSearch'));
-    loadLive(true);
-    watchStart();  // no list after 10 s: show the error on the splash
+    loadLateScripts();
   }
 
   /* Start after the splash's first frame has been painted, so it appears without a hitch; the work
      itself doesn't take longer. (The timeout covers engines that don't paint while hidden.) */
+  /* The first request: sent as soon as this file has run (even before the splash's first frame;
+     sending it is quick), and only once. */
+  var asked = false;
+  function askFirst() {
+    if (asked) return;
+    asked = true;
+    loadLive(true);
+    watchStart();  // no list after 25 s: show the error on the splash
+  }
   var started = false;
   function start() {
     if (started) return;
@@ -1789,6 +1930,7 @@
     init();
   }
   function startAfterPaint() {
+    askFirst();
     if (window.requestAnimationFrame) requestAnimationFrame(function () { requestAnimationFrame(start); });
     setTimeout(start, 120);
   }

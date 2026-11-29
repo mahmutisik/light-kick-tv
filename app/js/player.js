@@ -94,10 +94,19 @@ var Player = (function () {
     return h + 'p' + fps;
   }
   function updateQualityText() {
-    if (!hls) { el('osdQuality').textContent = ''; return; }
+    var sp = isVod() && speed !== 1 ? '  \u00b7  ' + speedLabel(speed) : '';
+    if (!hls) { el('osdQuality').textContent = sp; return; }
     var cur = hls.currentLevel, txt = cur >= 0 ? qualityLabel(cur) : '';
-    if (levels.length <= 1) { el('osdQuality').textContent = qualityLabel(0); return; }  // nothing to choose
-    el('osdQuality').textContent = hls.autoLevelEnabled ? I18n.t('auto') + (txt ? ' (' + txt + ')' : '') : txt;
+    if (levels.length <= 1) { el('osdQuality').textContent = qualityLabel(0) + sp; return; }  // nothing to choose
+    el('osdQuality').textContent = (hls.autoLevelEnabled ? I18n.t('auto') + (txt ? ' (' + txt + ')' : '') : txt) + sp;
+  }
+  /* Playback speed for past broadcasts (live always plays at 1x). It stays for the next ones until
+     changed again or the app is closed. */
+  var SPEEDS = [0.75, 1, 1.25, 1.5, 2], speed = 1;
+  function speedLabel(r) { return String(r).replace('.', I18n.t('decimalSep')) + '\u00d7'; }
+  function applySpeed() {
+    var r = isVod() ? speed : 1;
+    try { video.defaultPlaybackRate = r; video.playbackRate = r; } catch (e) {}
   }
 
   /* ---------- Yükleme ---------- */
@@ -370,7 +379,9 @@ var Player = (function () {
           var total = d && d.details && d.details.totalduration;
           if (!total) return;
           var want = Math.max(0, total - rewindTarget);
-          if (startAt > total - 3 || Math.abs(want - startAt) > 2) video.currentTime = want;
+          // Restart the loader there (nothing is shown yet): moving the video instead let it fetch the
+          // estimated spot's piece first and then the right one.
+          if (startAt > total - 3 || Math.abs(want - startAt) > 2) hls.startLoad(want);
         });
       }
       if (!isVod()) liveLatencyStart();
@@ -383,10 +394,8 @@ var Player = (function () {
         updateQualityText();
       });
       hls.on(Hls.Events.LEVEL_SWITCHED, updateQualityText);
-      hls.on(Hls.Events.FRAG_BUFFERED, function (e, d) {
+      hls.on(Hls.Events.FRAG_BUFFERED, function () {
         saveBandwidth(false);
-        // Duraklatılmış sarmada hedef noktayı içeren parça geldiyse indirmeyi hemen kes.
-        var f = d && d.frag;
         if (startPaused) {
           // Opened on a still frame (rewind): it's here. Still paused: stop downloading and show the
           // pause icon. OK may have been pressed while it opened: then it just keeps playing.
@@ -399,9 +408,7 @@ var Player = (function () {
             if (duration() && Math.abs(video.currentTime - want) > 3) { pendingSeek = want; settleSeek(); }
           }
           updateProgress(); showOsd(true);
-          return;
         }
-        if (frameOnly && video.paused && f && f.start <= video.currentTime + 0.1 && f.start + f.duration > video.currentTime) stopLoading();
       });
       hls.on(Hls.Events.ERROR, function (e, d) {
         if (d && !d.fatal && d.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) liveStalled();
@@ -432,9 +439,15 @@ var Player = (function () {
     }
   }
 
-  /* ---------- Duraklatınca indirmeyi durdur ---------- */
+  /* ---------- Duraklatınca indirmeyi durdur ----------
+     Paused (or on a seek's still frame), a past broadcast fetches nothing new: its buffer target
+     drops to 1 s (a piece already on its way finishes). Playing on lifts the limit and loading just
+     carries on. Loading is never restarted at the playing point: that fetched the playing piece
+     again (from its start, or in another quality) and wrote it over the picture being shown, which
+     on the TV looked like a short play, a jump back and the same part again. (A seek to another spot
+     drops a download for the old one by itself: hls.js cancels it when the video moves.) */
   function stopLoading() {
-    if (hls && isVod() && !loadingStopped) { hls.stopLoad(); loadingStopped = true; }
+    if (hls && isVod()) setFrameBuffer(true);
   }
   function resumeLoading() {
     setFrameBuffer(false);
@@ -473,8 +486,9 @@ var Player = (function () {
       showOsd(true);
     });
     video.addEventListener('seeked', function () {
-      // Duraklatılmışken sarıldıysa: o noktadaki kare göründü, gerisini indirme.
-      if (frameOnly && video.paused) { frameOnly = false; stopLoading(); hideStatus(); el('pauseIcon').classList.remove('hidden'); updateProgress(); }
+      // Paused seek: the spot's frame is showing. (The rest of its piece may still be arriving; the
+      // 1 s buffer limit lets it finish and fetches nothing more.)
+      if (frameOnly && video.paused) { frameOnly = false; hideStatus(); el('pauseIcon').classList.remove('hidden'); updateProgress(); }
     });
     video.addEventListener('timeupdate', function () {
       if (!opts || pendingSeek !== null || !osdVisible()) return;
@@ -519,6 +533,37 @@ var Player = (function () {
     lastSeekAt = now;
     return seekStreak < 4 ? 10 : seekStreak < 10 ? 30 : seekStreak < 20 ? 60 : 180;
   }
+  /* Seek targets land where one of the recording's pieces starts (Kick cuts it into files of about
+     10-12 s, not all the same length). The picture there is at the very start of its file, so it
+     shows as soon as the first bytes arrive (a spot in the middle waits for everything before it),
+     and playing on has the whole piece ahead. The first press lines up with the pieces, the next
+     ones go from piece to piece. */
+  function pieceList() {
+    if (!hls || !hls.levels || !hls.levels.length) return null;
+    var lv = hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : Math.max(0, hls.loadLevel)];
+    var fr = lv && lv.details && lv.details.fragments;
+    return fr && fr.length > 1 ? fr : null;
+  }
+  function snapToPiece(raw, base, dir, d) {
+    var fr = pieceList();
+    if (!fr) return raw;
+    var lo = 0, hi = fr.length - 1;
+    while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (fr[mid].start <= raw) lo = mid; else hi = mid - 1; }
+    var i = lo, b = 0, bh = fr.length - 1;
+    while (b < bh) { var m = (b + bh + 1) >> 1; if (fr[m].start <= base + 0.25) b = m; else bh = m - 1; }
+    if (Math.abs(base - fr[b].start - 0.1) > 0.25) {
+      // Not on a piece start yet: this press lines up with the next start that way (3:25 -> 3:30).
+      i = dir > 0 ? Math.min(b + 1, fr.length - 1) : b;
+    } else if (i + 1 < fr.length && fr[i + 1].start - raw < raw - fr[i].start) {
+      i++;  // on a start already: the start nearest to the step
+    }
+    // At least 2 s in the pressed direction.
+    while (dir > 0 && i + 1 < fr.length && fr[i].start < base + 2) i++;
+    while (dir < 0 && i > 0 && fr[i].start > base - 2) i--;
+    var t = fr[i].start + 0.1;  // just inside the piece (its first picture)
+    if ((dir > 0 && t <= base) || (dir < 0 && t >= base) || (d && t > d - 3)) return raw;
+    return t;
+  }
   /* Presses while the recording is still opening: move the target, show how far back. */
   function adjustRewind(dir) {
     if (dir > 0 && rewindTarget <= 10) { if (opts.rewind) armLive(); return; }  // → at the nearest point: offer live
@@ -542,16 +587,16 @@ var Player = (function () {
       base = Math.max(0, d - 3);  // seek back from the end
     }
     if (opts.rewind && dir > 0 && d && base + step >= d - 3) { armLive(); return; }
-    pendingSeek = Math.max(0, Math.min(d ? d - 3 : base + step, base + dir * step));
+    pendingSeek = snapToPiece(Math.max(0, Math.min(d ? d - 3 : base + step, base + dir * step)), base, dir, d);
     // Seeking while it is still opening: it opens paused on the target's frame, like any other seek.
     if (video.readyState < 1 && !startPaused) { startPaused = true; setFrameBuffer(true); }
     // Sarmaya başlayınca yayını duraklat: sarma sırasında video çözülmesin, boşuna indirilmesin.
     if (!video.paused) video.pause();
-    // Seeking again while the previous spot's frame is still downloading: cancel that download,
-    // the viewer has moved on. stopLoad() aborts the in-flight request.
+    // Seeking again while the previous spot's frame is still downloading: the viewer has moved on
+    // (that download is dropped when the new spot is set; the loader is never stopped and restarted,
+    // which could fetch the playing piece again later).
     if (frameOnly) {
       frameOnly = false;
-      stopLoading();
       hideStatus();
       el('pauseIcon').classList.remove('hidden');
     }
@@ -587,8 +632,8 @@ var Player = (function () {
     startPaused = false;
     setFrameBuffer(false);
     hideStatus();
-    if (hls) { hls.stopLoad(); loadingStopped = false; hls.startLoad(target); }  // drops the frame download, keeps the buffer
-    placeAt(target);
+    if (hls && loadingStopped) { loadingStopped = false; hls.startLoad(target); }
+    placeAt(target);  // hls drops a frame download elsewhere by itself; the buffer is kept
     endSeekSession();
     if (resume) play();
     else { el('pauseIcon').classList.remove('hidden'); if (video.readyState >= 1) stopLoading(); }
@@ -645,7 +690,7 @@ var Player = (function () {
 
   /* ---------- Kalite menüsü ---------- */
   function openMenu() {
-    if (!hls || levels.length < 2) return;  // one quality only (clips): no menu
+    if (!hls || (levels.length < 2 && !isVod())) return;  // one quality only (clips): no menu
     var listEl = el('qualityList'), selected = null;
     listEl.innerHTML = '';
     var order = levels.map(function (l, i) { return i; }).sort(function (a, b) { return levels[b].height - levels[a].height || levels[b].bitrate - levels[a].bitrate; });
@@ -664,6 +709,18 @@ var Player = (function () {
       };
       listEl.appendChild(b);
     });
+    // Past broadcasts: speeds in a second column (← → between the two).
+    var sCol = el('speedCol'), sList = el('speedList');
+    sCol.classList.toggle('hidden', !isVod());
+    sList.innerHTML = '';
+    if (isVod()) SPEEDS.forEach(function (r) {
+      var b = document.createElement('button');
+      b.className = 'menu-item focusable' + (r === speed ? ' selected' : '');
+      b.textContent = r === 1 ? speedLabel(1) + '  ' + I18n.t('normalSpeed') : speedLabel(r);
+      b.onclick = function () { speed = r; applySpeed(); closeMenu(); updateQualityText(); };
+      sList.appendChild(b);
+    });
+    if (!selected) selected = sList.querySelector('.selected') || listEl.firstChild;
     menuOpen = true;
     el('qualityMenu').classList.remove('hidden');
     Nav.setScope(el('qualityMenu'), selected);
@@ -824,6 +881,7 @@ var Player = (function () {
   function open(o, exitCb) {
     if (!video) bindVideo();
     opts = o; onExit = exitCb; retries = 0; menuOpen = false; pendingSeek = null;
+    applySpeed();
     el('qualityMenu').classList.add('hidden');
     el('pauseIcon').classList.add('hidden');
     el('osdChannel').textContent = o.channelName || '';
@@ -926,6 +984,8 @@ var Player = (function () {
     if (menuOpen) {
       if (code === K.UP) Nav.move('up');
       else if (code === K.DOWN) Nav.move('down');
+      else if (code === K.LEFT) Nav.move('left');
+      else if (code === K.RIGHT) Nav.move('right');
       else if (code === K.ENTER) { var f = Nav.getFocused(); if (f) f.click(); }
       else if (Nav.isBack(code)) closeMenu();
       return true;

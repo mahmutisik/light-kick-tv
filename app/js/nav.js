@@ -38,6 +38,15 @@ var Nav = (function () {
   function indexOfEl(list, el) { for (var i = 0; i < list.length; i++) if (list[i].el === el) return i; return -1; }
 
   function scrollIntoView(el) {
+    // A sideways row (class "hrow"): slide it so the focused item is in view, with a bit of its
+    // neighbour showing at the edge (so it's clear there is more that way).
+    var row = el.parentNode;
+    if (row && row.classList && row.classList.contains('hrow')) {
+      var ir = el.getBoundingClientRect(), rr = row.getBoundingClientRect(), edge = 120;
+      if (el === row.firstElementChild) row.scrollLeft = 0;
+      else if (ir.right > rr.right - edge) row.scrollLeft += ir.right - (rr.right - edge);
+      else if (ir.left < rr.left + edge) row.scrollLeft -= (rr.left + edge) - ir.left;
+    }
     var sc = el.parentNode;
     while (sc && sc !== document.body && !(sc.classList && sc.classList.contains('scroller'))) sc = sc.parentNode;
     if (!sc || sc === document.body) return;

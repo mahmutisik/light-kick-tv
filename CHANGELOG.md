@@ -5,6 +5,61 @@ File** → `LightKickTV.wgt` from the release. Followed channels, resume points 
 
 <!-- Each release's notes on GitHub are taken from its section below (scripts/release_notes.py). -->
 
+## v1.3.0
+
+- **Playback speed for past broadcasts**: ↑ in the player opens the quality menu with a second
+  column, Speed (0.75x, 1x, 1.25x, 1.5x, 2x; ← → between the columns). The chosen speed shows next
+  to the quality and stays for the next past broadcasts until changed or the app is closed. Live
+  always plays at normal speed.
+- **About on the channel page**: the channel's description, a verified mark and its accounts
+  elsewhere (Instagram, X, YouTube, TikTok, Discord, Facebook) as text, from data the page already
+  loads.
+- **"Went live" notice**: on the home screen, when a followed channel that was offline at the
+  previous check is live now, a notice shows for 8 seconds. OK watches it (several at once: OK
+  opens Following), Back or an arrow key closes it. It uses the live count's own checks (at most
+  every 5 minutes), so no extra requests.
+- **Faster start**: the splash needs 0.6 s at least instead of 1 s and fades in 0.3 s instead of
+  0.5 s; the live list is asked for first thing, before anything else is set up (on the TV the
+  set-up, registering the remote's keys included, held the request back by up to 2.5 s; it now
+  runs while Kick answers); the player, chat and "What's new" files load after that request has
+  gone out; and the package's scripts come without comments and
+  indentation (280 KB -> 227 KB, lines kept, names unchanged).
+- **Start-up error only after 25 s**: some TVs need about 10 s to reach Kick the first time after
+  the app opens (slow name lookup); the "couldn't load" message on the splash came at 10 s and
+  could appear just before the list arrived. (Without a connection it still shows at once.)
+- **Fixes**: the red live dot on recently watched channels was cut off at the edge of the picture,
+  and when the app opened straight into a profile (one profile, or "Ask for a profile at start"
+  off) the dots only appeared after opening a channel and coming back. With long channel names,
+  the last recently watched channels ran off the screen; the row now slides sideways with the focus.
+  The "What's new" window shows only the newest version when two don't fit the screen.
+- **Seeking lands on piece starts, so the picture comes sooner**: Kick cuts a past broadcast into
+  files of about 10-12 s. A seek used to land anywhere inside one, and its picture could only show
+  once everything before that spot in the file had arrived. Now seeks go to where a piece starts
+  (the first press lines up with the next start that way, e.g. 3:25 -> 3:30, the next ones go piece
+  to piece; the real starts are read from the broadcast's piece list, as their lengths vary). The
+  picture is at the very start of the file and shows as soon as the first bytes arrive: in tests
+  0.5-1.1 s sooner (35-43 %), and playing on has the whole piece ahead.
+- **No more replay after a seek or a pause**: pressing OK on a past broadcast's still frame (after a
+  seek, or a pause while it was still loading) could play a moment, jump back and play the same
+  part again. The player cut the piece being downloaded short and, on OK, started loading again at
+  the playing point, which fetched that piece once more (from its start, or in another quality)
+  and wrote it over the picture being shown. Now a pause only stops new pieces (the one on its way
+  finishes) and OK just carries on, so nothing is fetched twice. Seeking elsewhere still drops the
+  old spot's download at once, so seeking is as quick as before.
+- **Faster screens**:
+  - A channel page opens complete at once after resting on its card for a moment: the warm-up now
+    loads its past broadcasts too (also for channel cards, recently watched and Following), and
+    opening it while that warm-up is still loading waits for it instead of asking Kick again.
+  - Games & categories: the first page is kept on the TV, so the screen fills at once even right
+    after start; a fresh copy is fetched quietly a few seconds after start. Switching profiles
+    draws it again with that profile's 18+ setting.
+  - Followed channels are checked 10 at a time instead of 4 (12 channels: 0.5 s instead of
+    0.75-1.2 s); this speeds up the Following screen, its live count and the live dots.
+  - Home thumbnails get their connection prepared at start (images use their own connection).
+- **Rewind from live opens with one piece**: when the recording's real length differed from the
+  estimate, it fetched the estimated spot's piece first and then the right one; now it loads only
+  the right one, so the still frame comes sooner.
+
 ## v1.2.0
 
 - **Profiles**: after the splash, "Who's watching?" lets you pick a profile (up to 5). Each profile

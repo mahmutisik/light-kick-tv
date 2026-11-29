@@ -6,8 +6,10 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
 
-const ROOT = path.join(__dirname, '..', 'app');
+// APP_ROOT=<folder> serves another copy of the app, e.g. the unpacked .wgt to test the built package.
+const ROOT = process.env.APP_ROOT ? path.resolve(process.env.APP_ROOT) : path.join(__dirname, '..', 'app');
 const PORT = Number(process.env.PORT) || 8099;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.xml': 'application/xml' };
 const ALLOWED = /^https:\/\/(([a-z0-9-]+\.)*(kick\.com|live-video\.net|kickcdn\.com)\/|api\.github\.com\/repos\/mahmutisik\/light-kick-tv\/)/i;
@@ -31,6 +33,13 @@ async function proxy(req, res, target) {
   try {
     const up = await fetch(target, init);
     const type = up.headers.get('content-type') || 'application/octet-stream';
+    // Video pieces are passed on as they arrive, like the TV gets them straight from Kick (hls.js
+    // plays a piece while it downloads); playlists are read whole to rewrite their addresses.
+    if (!/mpegurl/i.test(type) && !/\.m3u8?(\?|$)/.test(new URL(up.url).pathname) && up.body) {
+      res.writeHead(up.status, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+      Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
+      return;
+    }
     let body = Buffer.from(await up.arrayBuffer());
     if (/mpegurl/i.test(type) || /\.m3u8?(\?|$)/.test(new URL(up.url).pathname)) body = Buffer.from(absolutizePlaylist(body.toString('utf8'), up.url));
     res.writeHead(up.status, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
