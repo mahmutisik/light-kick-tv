@@ -25,21 +25,18 @@
     <header class="topbar shared" id="topbar">
       <button class="brand focusable" id="btnHome" aria-label="Home"><img class="brand-logo" src="img/kick-logo.svg" alt="Kick"></button>
       <nav class="topnav">
+        <span class="bar-clock" id="barClock"></span>
         <button class="pill focusable" id="btnSearch" data-i18n="search"></button>
         <button class="pill focusable" id="btnCategories" data-i18n="categories"></button>
+        <button class="pill focusable" id="btnFollowed"><span data-i18n="followedNav"></span><span class="nav-count" id="followCount"></span></button>
         <button class="pill focusable" id="btnFilter"><svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5Z"/></svg><span id="filterSummary"></span></button>
-        <button class="pill icon focusable" id="btnSettings" aria-label="Settings"><svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.5.4l-.4 2.7a7.6 7.6 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .3.2.5.5.5h4c.3 0 .5-.2.5-.4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg></button>
+        <button class="pill icon focusable" id="btnSettings" aria-label="Profile"><img class="bar-avatar" id="barAvatar" src="img/avatars/a1.svg" alt=""></button>
       </nav>
     </header>
 
     <!-- Ana sayfa -->
     <section id="home" class="screen">
       <div class="scroller" id="homeScroll">
-        <div id="followWrap" class="section hidden">
-          <h2 data-i18n="followedLive"></h2>
-          <div class="grid" id="followGrid"></div>
-          <div class="note" id="followNote"></div>
-        </div>
         <div id="continueWrap" class="section hidden">
           <h2 data-i18n="continueWatching"></h2>
           <div class="grid" id="continueGrid"></div>
@@ -100,7 +97,7 @@
         <div class="channel-head">
           <img id="chAvatar" class="avatar big" alt="">
           <div class="channel-info">
-            <div class="channel-name"><span id="chName"></span> <span id="chLive" class="badge live hidden">LIVE</span></div>
+            <div class="channel-name"><span id="chName"></span> <span id="chLive" class="badge live hidden">LIVE</span> <span id="chMature" class="badge mature-inline hidden" data-i18n="matureBadge"></span></div>
             <div class="muted" id="chMeta"></div>
             <div class="channel-title" id="chTitle"></div>
             <div class="actions">
@@ -129,13 +126,21 @@
     <section id="settings" class="screen hidden">
       <div class="scroller" id="settingsScroll">
         <div class="section">
-          <h2 data-i18n="uiLanguage"></h2>
-          <div class="chips wrap" id="uiLangs"></div>
+          <h2 data-i18n="profileSection"></h2>
+          <div class="profile-row">
+            <img class="avatar-img" id="setAvatar" src="img/avatars/a1.svg" alt="">
+            <span class="profile-row-name" id="setName"></span>
+            <button class="btn focusable" id="btnEditProfile" data-i18n="editProfile"></button>
+            <button class="btn focusable" id="btnSwitchProfile" data-i18n="switchProfile"></button>
+          </div>
         </div>
         <div class="section">
-          <h2 data-i18n="followedChannels"></h2>
-          <div id="followList"></div>
-          <div class="note" id="followListNote"></div>
+          <h2 data-i18n="prefsSection"></h2>
+          <div class="chips wrap" id="prefChips"></div>
+        </div>
+        <div class="section">
+          <h2 data-i18n="uiLanguage"></h2>
+          <div class="chips wrap" id="uiLangs"></div>
         </div>
         <div class="section">
           <h2 data-i18n="about"></h2>
@@ -144,6 +149,54 @@
             <div class="muted about-status" id="aboutStatus"></div>
           </div>
           <div class="actions"><button class="btn focusable" id="btnWhatsNew" data-i18n="whatsNew"></button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Followed channels: live ones first, then the rest with when they were last live -->
+    <section id="followed" class="screen hidden">
+      <div class="scroller" id="followedScroll">
+        <div class="page-head"><h2 data-i18n="followedNav"></h2><button class="pill focusable hidden" id="btnFollowedEdit" data-i18n="editFollows"></button></div>
+        <div id="followedLiveWrap" class="section hidden">
+          <h2 data-i18n="liveNowTitle"></h2>
+          <div class="grid" id="followedLive"></div>
+        </div>
+        <div id="followedOffWrap" class="section hidden">
+          <h2 data-i18n="offlineTitle"></h2>
+          <div class="grid channels" id="followedOff"></div>
+        </div>
+        <div class="note" id="followedNote"></div>
+      </div>
+    </section>
+
+    <!-- Who's watching: shown after the splash and from Settings -->
+    <section id="profiles" class="screen hidden">
+      <div class="profiles-wrap">
+        <h1 class="profiles-title" data-i18n="whoIsWatching"></h1>
+        <div class="profile-list" id="profileList"></div>
+        <button class="btn focusable" id="btnManageProfiles" data-i18n="manageProfiles"></button>
+      </div>
+    </section>
+
+    <!-- New / edit profile -->
+    <section id="profileEdit" class="screen hidden">
+      <div class="profile-edit">
+        <h1 class="profiles-title" id="profileEditTitle"></h1>
+        <p class="setup-note hidden" id="profileEditNote"></p>
+        <div class="panel-label" data-i18n="profileName"></div>
+        <input id="profileName" class="focusable" type="text" maxlength="20" autocomplete="off" spellcheck="false">
+        <div class="panel-label" data-i18n="chooseAvatar"></div>
+        <div class="avatar-grid" id="avatarGrid"></div>
+        <div class="panel-label" data-i18n="pinLabel"></div>
+        <div class="pin-row">
+          <span class="pin-state" id="pinState"></span>
+          <button class="btn focusable" id="btnPinSet"></button>
+          <button class="btn focusable hidden" id="btnPinRemove" data-i18n="pinRemove"></button>
+        </div>
+        <div class="actions">
+          <button class="btn primary focusable" id="btnProfileSave" data-i18n="save"></button>
+          <button class="btn focusable" id="btnProfileCancel" data-i18n="cancel"></button>
+          <button class="btn danger focusable" id="btnProfileDelete" data-i18n="deleteProfile"></button>
         </div>
       </div>
     </section>
@@ -165,6 +218,7 @@
         <div class="osd-top">
           <div class="osd-channel" id="osdChannel"></div>
           <div class="osd-title" id="osdTitle"></div>
+          <div class="osd-clock" id="osdClock"></div>
         </div>
         <div class="osd-bottom">
           <div class="progress hidden" id="progress">
@@ -175,11 +229,18 @@
           <div class="osd-row">
             <span class="badge live hidden" id="osdLive">LIVE</span>
             <span class="osd-viewers" id="osdViewers"></span>
+            <span class="osd-uptime" id="osdUptime"></span>
             <span id="osdTime"></span>
             <span class="osd-quality" id="osdQuality"></span>
             <span class="osd-hint" id="osdHint"></span>
           </div>
         </div>
+      </div>
+      <div id="nextUp" class="next-up hidden">
+        <div class="next-up-label" data-i18n="nextUp"></div>
+        <div class="next-up-title" id="nextUpTitle"></div>
+        <div class="next-up-count" id="nextUpCount"></div>
+        <div class="next-up-hint" data-i18n="nextHint"></div>
       </div>
       <div id="qualityMenu" class="menu hidden">
         <h3 data-i18n="quality"></h3>
@@ -195,6 +256,8 @@
         <div class="chips wrap" id="filterLangs"></div>
         <div class="panel-label" data-i18n="sortBy"></div>
         <div class="chips wrap" id="filterSort"></div>
+        <div class="panel-label" data-i18n="contentLabel"></div>
+        <div class="chips wrap" id="filterContent"></div>
         <div class="panel-hint" id="filterHint"></div>
         <div class="actions">
           <button class="btn primary focusable" id="filterApply" data-i18n="apply"></button>
@@ -209,6 +272,26 @@
         <h3 data-i18n="whatsNew"></h3>
         <div id="newsList"></div>
         <div class="actions"><button class="btn primary focusable" id="newsOk" data-i18n="ok"></button></div>
+      </div>
+    </div>
+
+    <!-- PIN entry: 4 digits from the remote's number keys or this on-screen pad -->
+    <div id="pinLayer" class="layer hidden">
+      <div class="panel pin-panel">
+        <h3 id="pinTitle"></h3>
+        <div class="pin-dots" id="pinDots"><span></span><span></span><span></span><span></span></div>
+        <div class="pin-msg" id="pinMsg"></div>
+        <div class="pin-pad" id="pinPad"></div>
+      </div>
+    </div>
+
+    <div id="confirmLayer" class="layer hidden">
+      <div class="panel confirm-panel">
+        <p id="confirmText"></p>
+        <div class="actions">
+          <button class="btn danger focusable" id="confirmYes"></button>
+          <button class="btn focusable" id="confirmNo" data-i18n="cancel"></button>
+        </div>
       </div>
     </div>
 

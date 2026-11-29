@@ -37,10 +37,16 @@ those TVs. It also adds the thing the other TV apps were missing: **past broadca
 - **Quality menu** (Automatic / 1080p60 / 720p60 / …). Automatic starts at the best quality and steps
   down only if the network can't keep up. Your choice is remembered.
 - **Live chat** (read-only) with Kick emotes, toggled with ↓; opens with the last ~25 messages
-- **Follow channels** without a Kick account. Followed channels that are live appear at the top of
-  the home screen.
+- **Follow channels** without a Kick account. The Following button in the top bar shows how many
+  of them are live.
 - **Recently watched** channels
-- **Settings** (⚙): manage followed channels, switch the interface language, see the app version
+- **Profiles** (up to 5; the first is created on first start, chosen after the splash when there are more): each has its own follows, recently watched,
+  Continue watching, resume points, searches, filter and interface language; 10 pictures to choose
+  from and an optional 4-digit PIN
+- **Following** screen: every followed channel, live ones first, the others with when they were
+  last live
+- **Settings** (profile picture in the top bar): edit or switch the profile, ask for a profile at
+  start or not, play the next broadcast automatically or not, the interface language, the app version
 - **Update notice**: once a day the app checks GitHub for a newer release and tells you once when
   there is one (install it with Apps2Samsung as before)
 - **What's new**: after an update, a short list of what changed, in your language (again any time

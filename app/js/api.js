@@ -84,7 +84,7 @@ var Api = (function () {
             slug: ch.slug, name: ch.username || ch.slug, pic: ch.profile_pic || '',
             title: x.title || '', viewers: x.viewer_count || 0,
             category: x.category ? x.category.name : '',
-            thumb: pickImage(x.thumbnail, 480), started: x.start_time || ''
+            thumb: pickImage(x.thumbnail, 480), started: x.start_time || '', isMature: !!x.is_mature
           };
         }).filter(function (x) { return !!x.slug; })
       });
@@ -105,7 +105,9 @@ var Api = (function () {
         title: ls ? ls.session_title || '' : '',
         viewers: ls ? ls.viewer_count || 0 : 0,
         thumb: ls ? pickImage(ls.thumbnail, 480) : '',
-        category: ls && ls.categories && ls.categories[0] ? ls.categories[0].name : ''
+        category: ls && ls.categories && ls.categories[0] ? ls.categories[0].name : '',
+        started: ls ? ls.start_time || ls.created_at || '' : '',
+        isMature: !!(ls && ls.is_mature)
       });
     }, fresh);
   }
@@ -119,7 +121,8 @@ var Api = (function () {
       cb(null, {
         title: x.session_title || '', viewers: x.viewers || x.viewer_count || 0,
         category: x.category ? x.category.name : '', thumb: pickImage(x.thumbnail, 480),
-        started: x.created_at || x.start_time || ''
+        started: x.created_at || x.start_time || '',
+        isMature: !!x.is_mature
       });
     });
   }
@@ -157,7 +160,7 @@ var Api = (function () {
 
   /* Games / categories ("subcategories" in Kick's API): id, name, viewers, portrait banner. */
   function categoryItem(c) {
-    return { id: c.id, slug: c.slug, name: c.name || c.slug, viewers: c.viewers || 0, banner: pickImage(c.banner, 285) };
+    return { id: c.id, slug: c.slug, name: c.name || c.slug, viewers: c.viewers || 0, banner: pickImage(c.banner, 285), isMature: !!c.is_mature };
   }
   /* Search: channels plus games / categories. cb(err, { channels: [...], categories: [...] }) */
   function search(query, cb) {

@@ -227,3 +227,71 @@ button { font: inherit; color: inherit; background: none; border: 0; outline: no
 @keyframes splashBar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
 .toast { position: absolute; left: 50%; bottom: 80px; -webkit-transform: translateX(-50%); transform: translateX(-50%); padding: 18px 36px; background: rgba(20,26,28,.95); border-radius: 14px; font-size: 26px; border: 2px solid #2a3236; z-index: 120; }
+
+/* ---------- Profiles ---------- */
+.bar-avatar { width: 44px; height: 44px; border-radius: 10px; display: block; }
+#btnSettings.pill.icon { padding: 7px 9px; }
+.avatar-img { width: 96px; height: 96px; border-radius: 18px; display: block; }
+.profile-row { display: flex; align-items: center; }
+.profile-row-name { font-size: 34px; font-weight: 700; margin: 0 40px 0 26px; }
+.profile-row .btn { margin-right: 20px; }
+#profiles, #profileEdit { background: #0b0e0f; }
+.profiles-wrap { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.profiles-title { font-size: 64px; font-weight: 700; margin-bottom: 60px; }
+.profile-list { display: flex; justify-content: center; margin-bottom: 70px; }
+.profile-tile { width: 250px; margin: 0 24px; padding: 14px 14px 18px; border: 4px solid transparent; border-radius: 26px; text-align: center; position: relative; }
+.profile-tile.focused { background: #1f2a1c; }
+.profile-tile img { width: 210px; height: 210px; border-radius: 30px; display: block; margin: 0 auto; }
+.profile-tile .profile-name { margin-top: 18px; font-size: 30px; color: #c9d1d5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-tile.focused .profile-name { color: #fff; }
+.profile-tile.current .profile-name { color: #53fc18; }
+.profile-tile .edit-mark { position: absolute; left: 14px; right: 14px; top: 14px; height: 210px; border-radius: 30px; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+.profile-add .add-box { width: 210px; height: 210px; border-radius: 30px; border: 4px dashed #4a5358; margin: 0 auto; display: flex; align-items: center; justify-content: center; font-size: 110px; color: #9aa5ab; line-height: 1; }
+.profile-edit { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; padding: 80px 0 0 300px; }
+.profile-edit .profiles-title { margin-bottom: 36px; }
+#profileName { width: 760px; height: 86px; padding: 0 30px; border-radius: 18px; background: #1b2124; color: #fff; font-size: 34px; border: 4px solid transparent; outline: none; margin-bottom: 18px; }
+.avatar-grid { display: flex; flex-wrap: wrap; width: 1320px; margin-bottom: 14px; }  /* the 10 pictures in one row */
+.avatar-pick { width: 118px; height: 118px; margin: 0 14px 14px 0; padding: 6px; border: 4px solid transparent; border-radius: 22px; position: relative; }
+.avatar-pick img { width: 98px; height: 98px; border-radius: 16px; display: block; }
+.avatar-pick.active::after { content: '\2713'; position: absolute; right: -2px; bottom: -2px; width: 36px; height: 36px; border-radius: 50%; background: #53fc18; color: #0b0e0f; font-size: 24px; font-weight: 800; line-height: 36px; text-align: center; }
+.btn.danger { color: #ff6b6b; }
+.confirm-panel { width: 980px; }
+.confirm-panel p { font-size: 32px; line-height: 44px; margin-bottom: 34px; }
+/* followed: offline channels with when they were last live */
+#followed .channels .card-sub { color: #9aa5ab; }
+.unfollow-mark { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(11,14,15,.72); display: flex; align-items: center; justify-content: center; color: #ff6b6b; font-size: 28px; font-weight: 800; border-radius: 12px; }
+.card.focused .unfollow-mark { background: rgba(60,12,12,.78); color: #fff; }
+
+/* clock in the top bar and the player; uptime; next broadcast; 18+ */
+.topnav { align-items: center; }
+.bar-clock { font-size: 30px; font-weight: 700; color: #c9d1d5; margin-right: 26px; letter-spacing: 1px; }
+.osd-clock { position: absolute; right: 80px; top: 40px; font-size: 38px; font-weight: 800; }
+.osd-uptime:empty, .osd-clock:empty { display: none; }
+.next-up { position: absolute; right: 80px; bottom: 170px; width: 680px; padding: 30px 36px; background: rgba(16,20,21,.96); border: 2px solid #2a3236; border-radius: 22px; }
+.next-up-label { font-size: 24px; color: #53fc18; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+.next-up-title { margin-top: 10px; font-size: 30px; line-height: 40px; max-height: 80px; overflow: hidden; }
+.next-up-count { margin-top: 16px; font-size: 28px; font-weight: 700; }
+.next-up-hint { margin-top: 10px; font-size: 22px; color: #9aa5ab; }
+.thumb .badge.mature { left: auto; right: 12px; background: #ff4d4d; color: #fff; }
+/* chat open: the top and bottom info stop at the chat instead of running under it */
+#chatPanel:not(.hidden) ~ #osd .osd-top, #chatPanel:not(.hidden) ~ #osd .osd-bottom { right: 440px; }
+
+/* PIN, preferences, followed count, 18+ on the channel page */
+.nav-count { margin-left: 12px; padding: 0 12px; border-radius: 16px; background: #53fc18; color: #0b0e0f; font-size: 22px; font-weight: 800; line-height: 32px; display: inline-block; }
+.nav-count:empty { display: none; }
+#btnFollowed { display: inline-flex; align-items: center; }
+.badge.mature-inline { background: #ff4d4d; color: #fff; }
+.pin-row { display: flex; align-items: center; margin-bottom: 26px; }
+.pin-state { font-size: 28px; color: #c9d1d5; margin-right: 30px; min-width: 160px; }
+.pin-panel { width: 640px; text-align: center; }
+.pin-panel h3 { margin-bottom: 30px; }
+.pin-dots { display: flex; justify-content: center; margin-bottom: 14px; }
+.pin-dots span { width: 34px; height: 34px; margin: 0 14px; border-radius: 50%; border: 4px solid #4a5358; }
+.pin-dots span.on { background: #53fc18; border-color: #53fc18; }
+.pin-msg { height: 40px; font-size: 26px; color: #ff6b6b; }
+.pin-pad { display: flex; flex-wrap: wrap; width: 420px; margin: 10px auto 0; }
+.pin-pad .btn { width: 116px; height: 90px; margin: 0 10px 18px; padding: 0; font-size: 36px; }
+
+/* First start: "Create your profile" */
+.setup-note { font-size: 30px; line-height: 1.45; color: #c9d1d5; max-width: 1200px; margin: -14px 0 34px; }
+#profileName::placeholder { color: #6b767c; }

@@ -304,7 +304,7 @@ var Player = (function () {
     var Base = Hls.DefaultConfig.loader;
     function Loader(config) { this.inner = new Base(config); this.stats = this.inner.stats; this.context = null; }
     Loader.prototype.load = function (context, config, callbacks) {
-      var text = (context.type === 'manifest' ? takePrefetched(context.url) : null) || vodCached(context.url);
+      var text = (context.type === 'manifest' ? takePrefetched(context.url) : null) || (opts && opts.rewind ? null : vodCached(context.url));
       if (text) {
         var now = performance.now(), st = this.stats;
         st.loading.start = st.loading.first = st.loading.end = now;
@@ -488,7 +488,15 @@ var Player = (function () {
     video.addEventListener('ended', function () {
       if (!opts) return;
       if (opts.rewind) { rewindReachedEnd(); return; }
-      if (isVod()) { Store.setWatched(opts.vodId); Store.setResume(opts.vodId, 0, 0); exit(); }
+      if (isVod()) {
+        Store.setWatched(opts.vodId); Store.setResume(opts.vodId, 0, 0);
+        if (!opts.getNext) { exit(); return; }
+        var session = opts;
+        opts.getNext(function (nv) {
+          if (opts !== session) return;
+          if (nv) showNextUp(nv); else exit();  // no newer broadcast: leave as before
+        });
+      }
       else { status('streamEnded', '', true); }
     });
     video.addEventListener('error', function () {
@@ -522,6 +530,7 @@ var Player = (function () {
   function seekBy(dir) {
     if (!isVod()) return;
     if (opts.rewind && rewindLoading) { adjustRewind(dir); return; }
+    if (liveArmed && dir > 0) { showOsd(true); return; }  // already at the end: OK goes live
     alignResume = false;  // a chosen spot is kept exactly
     if (hls && hls.config.startOnSegmentBoundary) hls.config.startOnSegmentBoundary = false;
     startSeekSession();
@@ -681,6 +690,27 @@ var Player = (function () {
   }
 
   /* ---------- Rewind ---------- */
+  /* Clock (top right) and, live, how long the stream has been on; refreshed every 20 s while open. */
+  var clockTimer = null;
+  function clockText() {
+    var d = new Date();
+    try { return d.toLocaleTimeString(I18n.locale(), { hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
+  }
+  function updateClock() {
+    if (!opts) return;
+    el('osdClock').textContent = clockText();
+    var up = '';
+    if (opts.kind === 'live' && opts.started) {
+      var s = String(opts.started), t = new Date(s.replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(s) ? '' : 'Z')).getTime();
+      var mins = Math.floor((Date.now() - t) / 60000);
+      if (mins >= 1) {
+        var h = Math.floor(mins / 60);
+        up = I18n.t('liveFor', { t: h ? I18n.t('durHM', { h: h, m: mins % 60 }) : I18n.t('durM', { m: mins }) });
+      }
+    }
+    el('osdUptime').textContent = up ? '\u00b7  ' + up : '';
+  }
   /* Live viewer count next to the LIVE badge: one small request a minute while watching live. */
   var viewersTimer = null;
   function showViewers(n) { el('osdViewers').textContent = n ? '● ' + I18n.t('viewers', { n: I18n.number(n) }) : ''; }
@@ -700,6 +730,7 @@ var Player = (function () {
   function applyMode() {
     var badge = el('osdLive');
     el('osdViewers').classList.toggle('hidden', isVod());
+    el('osdUptime').classList.toggle('hidden', isVod());
     badge.textContent = I18n.t(opts.rewind ? 'rewindBadge' : 'live');
     badge.className = 'badge ' + (opts.rewind ? 'behind' : 'live') + (isVod() && !opts.rewind ? ' hidden' : '');
     el('progress').classList.toggle('hidden', !isVod());
@@ -801,6 +832,10 @@ var Player = (function () {
     rewind = null;
     applyMode();  // badge, progress bar and hint for live / past broadcast
     startViewers();
+    hideNextUp();
+    updateClock();
+    clearInterval(clockTimer);
+    clockTimer = setInterval(updateClock, 20000);
     el('osdTime').textContent = '';
     el('osdQuality').textContent = '';
     chatOn = !isVod() && Store.get('kickizle.chat', true);
@@ -829,7 +864,8 @@ var Player = (function () {
     if (isVod() && at > 0) Store.setResume(opts.vodId, at, duration());
     pendingSeek = null;
     clearInterval(saveTimer); clearTimeout(seekTimer); clearTimeout(osdTimer); clearTimeout(retryTimer); clearTimeout(waitTimer);
-    clearInterval(viewersTimer); clearInterval(liveTimer);
+    clearInterval(viewersTimer); clearInterval(liveTimer); clearInterval(clockTimer);
+    hideNextUp();
     Chat.disconnect();
     saveBandwidth(true);
     destroyHls();
@@ -882,6 +918,11 @@ var Player = (function () {
 
   function handleKey(code) {
     if (!opts) return false;
+    if (nextUp) {
+      if (code === K.ENTER || code === K.PLAY || code === K.PLAYPAUSE) playNextNow();
+      else if (Nav.isBack(code) || code === K.STOP) { hideNextUp(); exit(); }
+      return true;
+    }
     if (menuOpen) {
       if (code === K.UP) Nav.move('up');
       else if (code === K.DOWN) Nav.move('down');
@@ -914,6 +955,34 @@ var Player = (function () {
     return true;
   }
 
+  /* "Up next": the channel's next broadcast starts after a 10 s countdown; OK now, Back cancels. */
+  var nextUp = null;
+  function showNextUp(nv) {
+    hideNextUp();
+    nextUp = { v: nv, left: 10, timer: null };
+    el('nextUpTitle').textContent = nv.title || '';
+    el('nextUpCount').textContent = I18n.t('nextIn', { n: 10 });
+    el('nextUp').classList.remove('hidden');
+    hideStatus();
+    showOsd(true);
+    nextUp.timer = setInterval(function () {
+      if (!nextUp) return;
+      nextUp.left--;
+      if (nextUp.left <= 0) { playNextNow(); return; }
+      el('nextUpCount').textContent = I18n.t('nextIn', { n: nextUp.left });
+    }, 1000);
+  }
+  function hideNextUp() {
+    if (nextUp) clearInterval(nextUp.timer);
+    nextUp = null;
+    var n = document.getElementById('nextUp');
+    if (n) n.classList.add('hidden');
+  }
+  function playNextNow() {
+    var nv = nextUp && nextUp.v, go = opts && opts.playNext;
+    hideNextUp();
+    if (nv && go) go(nv); else exit();
+  }
   var toastTimer = null;
   function toast(msg, ms) {
     var t = el('toast');

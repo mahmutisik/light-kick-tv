@@ -97,6 +97,14 @@ var Chat = (function () {
       if (my !== session) return;
       setState('chatOffline');
       attempt++;
+      if (attempt === 2) {  // maybe the remembered server settings changed: ask Kick again
+        try { localStorage.removeItem('kickizle.pusher'); } catch (e) {}
+        Api.chatConfig(channelId, function (fresh) {
+          if (my !== session) return;
+          retryTimer = setTimeout(function () { open(fresh); }, 4000);
+        });
+        return;
+      }
       retryTimer = setTimeout(function () { open(cfg); }, Math.min(30000, 2000 * attempt));
     }
     Api.chatConfig(channelId, open);

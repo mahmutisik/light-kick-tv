@@ -5,8 +5,10 @@
   var stack = [], current = null, lastBackAt = 0;
   // Stream languages offered in the filter (Kick language codes, shown in their own language).
   var LANGS = I18n.languages();
+  // Profiles: the lists kept so far become the first profile's; the last used one is loaded.
+  Store.initProfiles();  // none yet: the first one is created after the splash
   function loadFilter() {
-    var f = Store.get('kickizle.filter', null);
+    var f = Store.pget('filter', null);
     if (!f || !f.langs) {
       var old = Store.get('kickizle.lang', null);  // from the old Turkish/English tabs
       f = { langs: [old || I18n.getLang()], sort: 'featured' };
@@ -14,6 +16,7 @@
     var known = LANGS.map(function (l) { return l.c; });
     f.langs = f.langs.filter(function (c) { return known.indexOf(c) >= 0; });
     if (f.sort !== 'viewers') f.sort = 'featured';
+    f.hideMature = !!f.hideMature;  // off unless the profile turned it on
     return f;
   }
   var home = { filter: loadFilter(), cursor: null, items: [], hasMore: false, loading: false, seq: 0 };
@@ -91,8 +94,10 @@
     var screens = document.querySelectorAll('.screen');
     for (var i = 0; i < screens.length; i++) screens[i].classList.toggle('hidden', screens[i].id !== id);
     current = id;
-    el('topbar').classList.toggle('hidden', id === 'player');
+    el('topbar').classList.toggle('hidden', id === 'player' || id === 'profiles' || id === 'profileEdit');
+    el('btnFollowed').classList.toggle('active', id === 'followed');
     el('btnSearch').classList.toggle('active', id === 'search');
+    updateBarClock();
     el('btnCategories').classList.toggle('active', id === 'categories' || id === 'category');
     el('btnSettings').classList.toggle('active', id === 'settings');
     Nav.setScope(el(id), preferred);
@@ -100,15 +105,23 @@
     for (var j = 0; j < scs.length; j++) checkLazy(scs[j]);
   }
   function go(id) {
+    // Each screen is one page that gets refilled (one channel page, one category page...), so it can
+    // only be in the history once: opening it again drops its earlier entry and what came after.
+    for (var i = 0; i < stack.length; i++) if (stack[i].id === id) { stack.length = i; break; }
     if (current) stack.push({ id: current, focus: Nav.getFocused() });
     showScreen(id);
-    var f = Nav.getFocused();
-    if (f && el('topbar').contains(f)) {
-      var own = firstFocusable(el(id));
-      if (own) Nav.focus(own); else wantContent = id;  // still loading: move in once there is something
-    }
+    var f = Nav.getFocused(), own = firstFocusable(el(id));
+    wantContent = own ? null : id;  // still loading: arrows wait, and focus moves in once there is something
+    if (own && (!f || !el(id).contains(f))) Nav.focus(own);
   }
   var wantContent = null;
+  /* Clock in the top bar (local time, the interface language's format), refreshed every 20 s. */
+  function updateBarClock() {
+    var d = new Date(), t;
+    try { t = d.toLocaleTimeString(I18n.locale(), { hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { t = (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
+    el('barClock').textContent = t;
+  }
   function firstFocusable(box) {
     var all = box.querySelectorAll('.focusable');
     for (var i = 0; i < all.length; i++) if (all[i].offsetWidth) return all[i];
@@ -130,7 +143,6 @@
         homeStale = false;
         renderRecent();
         renderContinue();
-        renderFollowed(true);
         showScreen('home', el('btnFilter'));
         loadLive(true);
         return;
@@ -139,13 +151,15 @@
       var path = focusPath(prev.focus);
       renderRecent();
       renderContinue();
-      renderFollowed(false);
       if (!preferred || !document.body.contains(preferred)) preferred = fromPath(path);
     }
+    wantContent = null;
     showScreen(prev.id, preferred);
     if (prev.id === 'channel') { refreshVodProgress(); updateFollowBtn(); }
     else if (prev.id === 'settings') renderSettings();
-    else if (prev.id === 'home') { setTimeout(maybeShowNews, 300); checkRecentLive(); }
+    else if (prev.id === 'profiles') renderProfiles(prev.focus);
+    else if (prev.id === 'followed') loadFollowed(false);
+    else if (prev.id === 'home') { setTimeout(maybeShowNews, 300); checkRecentLive(); refreshFollowCount(); }
   }
 
   /* Memory while watching: after RELEASE_MS in the player, the screens behind it give up their
@@ -162,11 +176,10 @@
     home.seq++;  // cancel a page that may still be loading
     home.items = []; home.cursor = null; home.hasMore = false; home.loading = false;
     el('liveGrid').innerHTML = '';
-    el('followGrid').innerHTML = '';
     homeStale = true;
     // Other screens keep their cards (and the focus position); only their images are let go and
     // reload lazily from the browser cache when the screen is shown again.
-    ['channelScroll', 'searchScroll', 'homeScroll', 'settingsScroll', 'categoriesScroll', 'categoryScroll'].forEach(function (id) { unloadImages(el(id)); });
+    ['channelScroll', 'searchScroll', 'homeScroll', 'settingsScroll', 'categoriesScroll', 'categoryScroll', 'followedScroll'].forEach(function (id) { unloadImages(el(id)); });
   }
   function unloadImages(container) {
     var nodes = container.querySelectorAll('[style*="background-image"]');
@@ -228,6 +241,7 @@
     var c = make('div', 'card focusable'), th = make('div', 'thumb');
     bg(th, x.thumb);
     th.appendChild(make('span', 'badge live', I18n.t('live')));
+    if (x.isMature) th.appendChild(make('span', 'badge mature', I18n.t('matureBadge')));
     th.appendChild(make('span', 'corner', '● ' + I18n.t('viewers', { n: I18n.number(x.viewers) })));
     var on = liveFor(x.started);
     if (on) th.appendChild(make('span', 'corner left', on));
@@ -239,6 +253,7 @@
     if (x.category) sub.appendChild(document.createTextNode(' · ' + x.category));
     body.appendChild(sub);
     c.appendChild(body);
+    c.setAttribute('data-slug', x.slug);
     c.onclick = function () { openChannel(x.slug, true); };
     // Focused for a moment: fetch the channel (kept 2 min, so its page opens at once) and its live
     // stream's playlists (so "Watch live" starts fast). One small request, only after a pause.
@@ -393,9 +408,9 @@
     // Already known without asking: channels in the home stream list are live; followed channels
     // were just checked for the "followed live" row (live ones listed, the others offline).
     var inHome = {}, followFresh = Date.now() - followCache.at < 60000, followed = {}, followLive = {};
-    home.items.forEach(function (x) { inHome[x.slug] = true; });
+    if (Date.now() - (home.at || 0) < 120000) home.items.forEach(function (x) { inHome[x.slug] = true; });
     if (followFresh) {
-      followCache.key.split(',').forEach(function (sl) { if (sl) followed[sl] = true; });
+      followCache.key.split(',').forEach(function (sl) { if (sl && !(followCache.failed || {})[sl]) followed[sl] = true; });
       followCache.items.forEach(function (x) { followLive[x.slug] = true; });
     }
     list.forEach(function (x) {
@@ -442,7 +457,8 @@
       : langName(f.langs[0]) + ', ' + langName(f.langs[1]) + ' +' + (f.langs.length - 2);
   }
   function filterSummary(f) {
-    return langsSummary(f) + '  ·  ' + I18n.t(f.sort === 'viewers' ? 'sortViewers' : 'sortFeatured');
+    return langsSummary(f) + '  ·  ' + I18n.t(f.sort === 'viewers' ? 'sortViewers' : 'sortFeatured') +
+      (f.hideMature ? '  ·  ' + I18n.t('matureHiddenShort') : '');
   }
   function renderHomeHeader() {
     el('filterSummary').textContent = filterSummary(home.filter);
@@ -453,7 +469,7 @@
      The panel edits a copy (draft). Nothing is fetched while choosing; "Apply" reloads the list
      once, and only if something actually changed. Back / "Cancel" throws the draft away. */
   function openFilter() {
-    draft = { langs: home.filter.langs.slice(), sort: home.filter.sort };
+    draft = { langs: home.filter.langs.slice(), sort: home.filter.sort, hideMature: home.filter.hideMature };
     filterOpen = true;
     renderFilter();
     el('filterLayer').classList.remove('hidden');
@@ -481,6 +497,11 @@
       sortBox.appendChild(chip(I18n.t('sortFeatured'), draft.sort === 'featured', function () { draft.sort = 'featured'; }));
       sortBox.appendChild(chip(I18n.t('sortViewers'), draft.sort === 'viewers', function () { draft.sort = 'viewers'; }));
     });
+    var contentBox = el('filterContent');
+    redrawKeepFocus(contentBox, function () {
+      contentBox.innerHTML = '';
+      contentBox.appendChild(chip(I18n.t('hideMature'), draft.hideMature, function () { draft.hideMature = !draft.hideMature; }));
+    });
     el('filterHint').textContent = !draft.langs.length && draft.sort === 'featured' ? I18n.t('featuredAllNote') : I18n.t('filterHint');
   }
   function closeFilter(apply) {
@@ -488,10 +509,10 @@
     el('filterLayer').classList.add('hidden');
     var cur = home.filter, next = draft;
     draft = null;
-    var changed = apply && (next.sort !== cur.sort || next.langs.slice().sort().join() !== cur.langs.slice().sort().join());
+    var changed = apply && (next.sort !== cur.sort || next.hideMature !== cur.hideMature || next.langs.slice().sort().join() !== cur.langs.slice().sort().join());
     if (changed) {
       home.filter = next;
-      Store.set('kickizle.filter', next);
+      Store.pset('filter', next);
       renderHomeHeader();
       loadLive(true);
       if (current === 'category' && cat.data) { el('catSub').textContent = langsSummary(home.filter); loadCategoryLive(true); }
@@ -500,22 +521,99 @@
     maybeShowNews();
   }
 
-  /* Takip edilen kanallardan canlı olanlar (en fazla 4 istek aynı anda, 1 dk önbellek). */
-  function renderFollowed(force) {
-    var list = Store.follows(), wrap = el('followWrap'), grid = el('followGrid'), note = el('followNote');
-    wrap.classList.toggle('hidden', !list.length);
-    if (!list.length) { grid.innerHTML = ''; return; }
-    var key = list.map(function (x) { return x.slug; }).join(',');
-    if (!force && followCache.key === key && Date.now() - followCache.at < 60000) { drawFollowed(followCache.items); return; }
-    var my = ++followSeq, results = [], idx = 0, active = 0, finished = 0;
-    if (!grid.children.length) note.textContent = I18n.t('loading');
-    function after() {
-      if (finished === list.length) {
-        results.sort(function (a, b) { return b.viewers - a.viewers; });
-        followCache = { at: Date.now(), key: key, items: results };
-        drawFollowed(results);
-      } else next();
+  /* ---------- Followed channels ----------
+     Every followed channel: the live ones first (most watched first), then the others with when
+     they were last live (most recent first). Live checks: one small request per channel, 4 at a
+     time, reused for a minute. "Last live" comes from the latest past broadcast and is remembered
+     per profile (asked again after 6 hours; a channel seen live counts as live now). */
+  var followedEdit = false;
+  function openFollowed() {
+    if (current === 'followed') return;
+    followedEdit = false;
+    go('followed');
+    loadFollowed(false);
+  }
+  /* How long ago: minutes / hours within a day, then "Yesterday", "3 days ago", a date. */
+  function agoText(ts) {
+    var m = Math.floor((Date.now() - ts) / 60000);
+    if (m < 60) return I18n.t('minutesAgo', { n: Math.max(1, m) });
+    if (m < 1440) return I18n.t('hoursAgo', { n: Math.floor(m / 60) });
+    return vodDate(new Date(ts).toISOString());
+  }
+  function lastLiveText(ts) {
+    return ts ? I18n.t('lastLive', { t: agoText(ts) }) : I18n.t('offline');
+  }
+  function followOffCard(f, ts) {
+    var c = make('div', 'card focusable');
+    c.setAttribute('data-slug', f.slug);
+    c.appendChild(avatar(f.pic, f.name));
+    var body = make('div', 'card-body');
+    body.appendChild(make('div', 'card-title', f.name));
+    body.appendChild(make('div', 'card-sub', lastLiveText(ts)));
+    c.appendChild(body);
+    c.onclick = function () { openChannel(f.slug, false); };
+    return c;
+  }
+  function drawFollowedScreen(live, off) {
+    var last = Store.pget('lastlive', {}) || {}, liveBox = el('followedLive'), offBox = el('followedOff');
+    off = off.slice().sort(function (a, b) { return (last[b.slug] || 0) - (last[a.slug] || 0); });
+    redrawKeepFocus(liveBox, function () {
+      liveBox.innerHTML = '';
+      live.forEach(function (x) { liveBox.appendChild(liveCard(x)); });
+    });
+    redrawKeepFocus(offBox, function () {
+      offBox.innerHTML = '';
+      off.forEach(function (f) { offBox.appendChild(followOffCard(f, last[f.slug])); });
+    });
+    // Edit mode: every card says "Unfollow" and OK does it.
+    if (followedEdit) {
+      [liveBox, offBox].forEach(function (box) {
+        for (var i = 0; i < box.children.length; i++) (function (card) {
+          var slug = card.getAttribute('data-slug'), name = (card.querySelector('.card-title') || card).textContent;
+          if (live.some(function (x) { return x.slug === slug; })) name = (card.querySelector('.card-sub b') || card).textContent;
+          card.appendChild(make('div', 'unfollow-mark', '\u2715  ' + I18n.t('unfollowShort')));
+          card.onclick = function () { unfollowFromList(slug, name, card); };
+        }(box.children[i]));
+      });
     }
+    var any = live.length || off.length;
+    el('btnFollowedEdit').classList.toggle('hidden', !any);
+    el('btnFollowedEdit').textContent = I18n.t(followedEdit ? 'done' : 'editFollows');
+    if (!any && followedEdit) followedEdit = false;
+    el('followedLiveWrap').classList.toggle('hidden', !live.length);
+    el('followedOffWrap').classList.toggle('hidden', !off.length);
+    el('followedNote').textContent = live.length || off.length ? '' : I18n.t('noFollows');
+    updateFollowCount();
+    observeImages(el('followedScroll'));
+    focusInto('followed', liveBox.children[0] || offBox.children[0]);
+  }
+  function unfollowFromList(slug, name, card) {
+    var box = card.parentNode, idx = Array.prototype.indexOf.call(box.children, card);
+    Store.unfollow(slug);
+    Player.toast(I18n.t('unfollowedToast', { name: name }));
+    var keep = function (x) { return x.slug !== slug; };
+    followCache.items = (followCache.items || []).filter(keep);
+    followCache.off = (followCache.off || []).filter(keep);
+    followCache.key = Store.follows().map(function (x) { return x.slug; }).join(',');
+    drawFollowedScreen(followCache.items, followCache.off);
+    // Stay where you were: the next card in the same list, else the one before, else the Edit button.
+    var next = box.children[idx] || box.children[idx - 1] || el('followedLive').children[0] || el('followedOff').children[0];
+    Nav.focus(next || el('btnHome'));  // nothing left to show: the top bar
+  }
+  function loadFollowed(force, quiet) {
+    var list = Store.follows(), key = list.map(function (x) { return x.slug; }).join(',');
+    if (!list.length) {
+      followCache = { at: Date.now(), key: '', items: [], failed: {}, off: [] };
+      drawFollowedScreen([], []);
+      return;
+    }
+    if (!force && followCache.key === key && followCache.off && Date.now() - followCache.at < 60000) {
+      drawFollowedScreen(followCache.items, followCache.off);
+      fetchLastLive(followSeq, followCache.off);  // the home screen's quiet check doesn't look these up
+      return;
+    }
+    var my = ++followSeq, live = [], off = [], failed = {}, idx = 0, active = 0, finished = 0;
+    if (!quiet && !el('followedLive').children.length && !el('followedOff').children.length) el('followedNote').textContent = I18n.t('loading');
     function next() {
       while (active < 4 && idx < list.length) {
         active++;
@@ -523,22 +621,423 @@
           Api.livestream(f.slug, function (err, ls) {
             active--; finished++;
             if (my !== followSeq) return;
-            if (!err && ls) results.push({ slug: f.slug, name: f.name, pic: f.pic, title: ls.title, viewers: ls.viewers, category: ls.category, thumb: ls.thumb, started: ls.started });
-            after();
+            if (err) failed[f.slug] = true;
+            if (!err && ls) live.push({ slug: f.slug, name: f.name, pic: f.pic, title: ls.title, viewers: ls.viewers, category: ls.category, thumb: ls.thumb, started: ls.started, isMature: ls.isMature });
+            else off.push(f);
+            if (finished < list.length) { next(); return; }
+            live.sort(function (a, b) { return b.viewers - a.viewers; });
+            var last = Store.pget('lastlive', {}) || {};
+            live.forEach(function (x) { last[x.slug] = Date.now(); });  // live now
+            Store.pset('lastlive', last);
+            followCache = { at: Date.now(), key: key, items: live, failed: failed, off: off };
+            updateFollowCount();
+            if (current === 'followed') drawFollowedScreen(live, off);
+            if (!quiet) fetchLastLive(my, off);
           });
         }(list[idx++]));
       }
     }
     next();
   }
-  function drawFollowed(items) {
-    var grid = el('followGrid'), note = el('followNote');
-    redrawKeepFocus(grid, function () {
-      grid.innerHTML = '';
-      items.forEach(function (x) { grid.appendChild(liveCard(x)); });
+  function fetchLastLive(my, off) {
+    var last = Store.pget('lastlive', {}) || {}, now = Date.now();
+    var ask = off.filter(function (f) { return !last[f.slug] || now - last[f.slug] > 6 * 3600000; });
+    var idx = 0, active = 0, done = 0, changed = false;
+    function step() {
+      while (active < 3 && idx < ask.length) {
+        active++;
+        (function (f) {
+          Api.videos(f.slug, function (err, vods) {
+            active--; done++;
+            if (my !== followSeq) return;
+            var v = !err && vods && vods[0];
+            if (v) {
+              var end = parseTime(v.created) + (v.duration || 0) * 1000;
+              if (end > 0 && end !== last[f.slug]) { last[f.slug] = end; changed = true; }
+            }
+            if (done < ask.length) { step(); return; }
+            if (changed) { Store.pset('lastlive', last); if (current === 'followed') drawFollowedScreen(followCache.items, followCache.off || off); }
+          });
+        }(ask[idx++]));
+      }
+    }
+    if (ask.length) step();
+  }
+
+  /* ---------- Profiles ---------- */
+  var profilesManage = false, loadedProfile = Store.profileId(), editId = null, editAvatar = 1;
+  function avatarSrc(n) { return 'img/avatars/a' + (n >= 1 && n <= 10 ? n : 1) + '.svg'; }
+  function profileById(id) { var l = Store.profiles(); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+  function updateBarAvatar() {
+    var p = Store.profile(), src = avatarSrc(p ? p.avatar : 1);
+    el('barAvatar').src = src;
+    el('setAvatar').src = src;
+    el('setName').textContent = p ? p.name : '';
+  }
+  /* Who's watching: after the splash (the first screen; Back exits) or from Settings (Back returns). */
+  function showProfiles(fromApp) {
+    profilesManage = false;
+    if (fromApp) go('profiles'); else { stack = []; showScreen('profiles'); }
+    var hint = document.createElement('div');  // start on the current profile
+    hint.setAttribute('data-id', String(Store.profileId()));
+    renderProfiles(hint);
+  }
+  function renderProfiles(focus) {
+    var box = el('profileList'), list = Store.profiles(), cur = Store.profileId(), want = null;
+    var f = focus || Nav.getFocused(), keepId = f && f.getAttribute ? f.getAttribute('data-id') : null;
+    box.innerHTML = '';
+    list.forEach(function (p) {
+      var t = make('div', 'profile-tile focusable' + (p.id === cur ? ' current' : ''));
+      t.setAttribute('data-id', String(p.id));
+      var img = make('img'); img.src = avatarSrc(p.avatar); img.alt = '';
+      t.appendChild(img);
+      if (profilesManage) {
+        var mark = make('div', 'edit-mark');
+        mark.innerHTML = '<svg viewBox="0 0 24 24" width="72" height="72"><path fill="#fff" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25Zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg>';
+        t.appendChild(mark);
+      }
+      t.appendChild(make('div', 'profile-name', p.name));
+      t.onclick = function () { if (profilesManage) openProfileEdit(p.id); else selectProfile(p.id); };
+      box.appendChild(t);
+      if (keepId ? keepId === String(p.id) : p.id === cur) want = t;
     });
-    observeImages(grid);
-    note.textContent = items.length ? '' : I18n.t('noFollowedLive');
+    if (list.length < Store.MAX_PROFILES) {
+      var add = make('div', 'profile-tile profile-add focusable');
+      add.setAttribute('data-id', 'add');
+      add.appendChild(make('div', 'add-box', '+'));
+      add.appendChild(make('div', 'profile-name', I18n.t('addProfile')));
+      add.onclick = function () { openProfileEdit(null); };
+      box.appendChild(add);
+      if (keepId === 'add') want = add;
+    }
+    el('btnManageProfiles').textContent = I18n.t(profilesManage ? 'done' : 'manageProfiles');
+    if (current === 'profiles') Nav.setScope(el('profiles'), f === el('btnManageProfiles') ? f : want || box.children[0]);
+  }
+  function selectProfile(id) {
+    var p = profileById(id);
+    if (p && p.pin) askProfilePin(p, function () { enterProfile(id); });
+    else enterProfile(id);
+  }
+  function enterProfile(id) {
+    var changed = id !== loadedProfile;
+    Store.useProfile(id);
+    loadedProfile = id;
+    stack = [];
+    // First the language (a profile without a saved filter takes its streams' language from it).
+    // Each profile keeps its interface language (a new one starts with the current one).
+    var lang = Store.pget('lang', null), langChanged = false;
+    if (!lang) Store.pset('lang', I18n.getLang());
+    else if (lang !== I18n.getLang()) { I18n.setLang(lang); langChanged = true; cats.items = []; }
+    var sameList = false;
+    if (changed) {
+      var nf = loadFilter();
+      sameList = !langChanged && home.items.length > 0 && Date.now() - (home.at || 0) < 120000 && JSON.stringify(nf) === JSON.stringify(home.filter);
+      home.filter = nf;
+      followCache = { at: 0, key: '', items: [] };
+      recentLive.on = {};
+      el('searchInput').value = ''; el('searchGrid').innerHTML = ''; el('searchCats').innerHTML = '';
+      el('searchCatWrap').classList.add('hidden'); el('searchChanTitle').classList.add('hidden');
+      el('followedLive').innerHTML = ''; el('followedOff').innerHTML = '';
+    }
+    recentLive.at = 0;
+    updateBarAvatar();
+    renderHomeHeader();
+    renderRecent();
+    renderContinue();
+    showScreen('home', el('btnSearch'));
+    if (((changed && !sameList) || langChanged || homeStale)) { homeStale = false; loadLive(true); }
+    setTimeout(maybeShowNews, 400);
+    checkRecentLive();
+    if (Store.continueList(1).length) setTimeout(Player.preload, 3000);
+    refreshFollowCount();
+  }
+  /* "Profile N" with the smallest N no other profile is called. */
+  function freeProfileName() {
+    var names = {};
+    Store.profiles().forEach(function (p) { names[p.name] = true; });
+    for (var n = 1; n <= 9; n++) if (!names[I18n.t('profileN', { n: n })]) return I18n.t('profileN', { n: n });
+    return I18n.t('profileN', { n: Store.profiles().length + 1 });
+  }
+  function nextFreeAvatar() {
+    var used = {};
+    Store.profiles().forEach(function (p) { used[p.avatar] = true; });
+    for (var n = 1; n <= 10; n++) if (!used[n]) return n;
+    return 1;
+  }
+  function openProfileEdit(id) {
+    var p = id ? profileById(id) : null;
+    if (p && p.pin) askProfilePin(p, function () { openProfileEditNow(id); });
+    else openProfileEditNow(id);
+  }
+  var editPin = null;
+  function renderPinRow() {
+    el('pinState').textContent = I18n.t(editPin ? 'pinOn' : 'pinNone');
+    el('btnPinSet').textContent = I18n.t(editPin ? 'pinChange' : 'pinAdd');
+    el('btnPinRemove').classList.toggle('hidden', !editPin);
+  }
+  /* New PIN: entered twice; the profile keeps it once saved. */
+  function setPin() {
+    askPin(I18n.t('pinNew'), null, function (first) {
+      askPin(I18n.t('pinConfirm'), null, function (again) {
+        if (again !== first) { setPin(); el('pinMsg').textContent = I18n.t('pinMismatch'); return; }  // both entries again
+        editPin = first; renderPinRow(); Nav.focus(el('btnPinSet'));
+      });
+    });
+  }
+  /* First start (no profile yet): the editor asks for a name and a picture; an update from before
+     profiles says its lists move into this profile. */
+  var setupMode = false;
+  function openSetup() {
+    setupMode = true;
+    openProfileEditNow(null);
+  }
+  function openProfileEditNow(id) {
+    var p = id ? profileById(id) : null, count = Store.profiles().length;
+    if (!p && count >= Store.MAX_PROFILES) { Player.toast(I18n.t('profileLimit', { n: Store.MAX_PROFILES })); return; }
+    editId = p ? p.id : null;
+    editAvatar = p ? p.avatar : nextFreeAvatar();
+    el('profileEditTitle').textContent = I18n.t(setupMode ? 'setupTitle' : p ? 'editProfile' : 'newProfile');
+    var note = el('profileEditNote');
+    note.textContent = setupMode ? I18n.t(Store.hasLegacy() ? 'setupUpgrade' : 'setupNew') : '';
+    note.classList.toggle('hidden', !setupMode);
+    el('btnProfileSave').textContent = I18n.t(setupMode ? 'setupStart' : 'save');
+    el('btnProfileCancel').classList.toggle('hidden', setupMode);
+    el('profileName').value = setupMode ? '' : p ? p.name : freeProfileName();
+    el('profileName').placeholder = freeProfileName();
+    el('btnProfileDelete').classList.toggle('hidden', !p || count <= 1);
+    editPin = p ? p.pin || null : null;
+    renderPinRow();
+    var grid = el('avatarGrid');
+    grid.innerHTML = '';
+    for (var n = 1; n <= 10; n++) {
+      (function (n) {
+        var b = make('div', 'avatar-pick focusable' + (n === editAvatar ? ' active' : ''));
+        var img = make('img'); img.src = avatarSrc(n); img.alt = '';
+        b.appendChild(img);
+        b.onclick = function () {
+          editAvatar = n;
+          var all = grid.children;
+          for (var i = 0; i < all.length; i++) all[i].classList.toggle('active', all[i] === b);
+        };
+        grid.appendChild(b);
+      }(n));
+    }
+    if (setupMode) { stack = []; showScreen('profileEdit'); }  // the first screen: Back exits
+    else go('profileEdit');
+    Nav.focus(el('profileName'));
+  }
+  function saveProfile() {
+    var name = el('profileName').value.replace(/^\s+|\s+$/g, '').slice(0, 20);
+    if (!name) name = editId ? (profileById(editId) || {}).name || freeProfileName() : freeProfileName();
+    if (setupMode) {
+      var first = Store.createProfile(name, editAvatar, editPin);
+      if (Store.hasLegacy()) Store.adoptLegacy(first);  // the lists from before profiles
+      pinPassed(first);
+      setupMode = false;
+      enterProfile(first);
+      return;
+    }
+    var id = editId;
+    if (id) {
+      if (((profileById(id) || {}).pin || null) !== editPin) pinPassed(id);  // a new PIN starts with all its tries
+      Store.updateProfile(id, name, editAvatar, editPin);
+    } else {
+      id = Store.createProfile(name, editAvatar, editPin);
+      if (id === null) { Player.toast(I18n.t('profileLimit', { n: Store.MAX_PROFILES })); return; }
+      pinPassed(id);
+    }
+    var tile = document.createElement('div'); tile.setAttribute('data-id', String(id));
+    back();
+    renderProfiles(tile);
+    updateBarAvatar();
+  }
+  function deleteProfile() {
+    var p = profileById(editId);
+    if (!p) return;
+    confirmAsk(I18n.t('deleteProfileConfirm', { name: p.name }), I18n.t('del'), function () {
+      var wasCurrent = p.id === Store.profileId();
+      if (!Store.deleteProfile(p.id)) return;
+      pinPassed(p.id);  // its failed PIN tries go too (the id may be given to a new profile)
+      if (wasCurrent) {
+        // That profile's screens can't be gone back to: the chooser becomes the first screen.
+        Store.useProfile(Store.profiles()[0].id);
+        loadedProfile = null;
+        stack = [{ id: 'profiles', focus: null }];
+      }
+      back();
+      renderProfiles();
+      updateBarAvatar();
+    });
+  }
+
+  /* ---------- PIN pad ----------
+     4 digits from the remote's number keys or the on-screen pad (smart remotes have no digits).
+     It completes by itself at the 4th digit; a wrong one says so and starts over. Back cancels.
+     (A light lock for a shared TV: the PIN is kept on this TV only.) */
+  var pinOpen = false, pin = null, pinTimer = null;
+  /* Guessing is slowed down: after 5 wrong PINs for a profile it waits 1 minute, then 5, then 15
+     for every further 5 (kept on the TV, so restarting the app doesn't reset it; the right PIN does). */
+  var PIN_TRIES = 5, PIN_WAITS = [60000, 300000, 900000];
+  function pinFails() { return Store.get('kickizle.pinFails', {}) || {}; }
+  function pinLockedFor(id) {
+    var f = pinFails()[id], left = f ? f.until - Date.now() : 0;
+    return left > 0 && left <= (f.wait || PIN_WAITS[0]) ? left : 0;  // more than the wait = the TV's clock went back
+  }
+  function pinTriesLeft(id) { var f = pinFails()[id]; return PIN_TRIES - ((f && f.n) || 0); }
+  function pinFailed(id) {
+    var all = pinFails(), f = all[id] || { n: 0, until: 0, locks: 0 };
+    f.n = (f.n || 0) + 1;
+    if (f.n >= PIN_TRIES) {
+      f.n = 0;
+      f.wait = PIN_WAITS[Math.min(f.locks || 0, PIN_WAITS.length - 1)];
+      f.locks = (f.locks || 0) + 1;
+      f.until = Date.now() + f.wait;
+    }
+    all[id] = f;
+    Store.set('kickizle.pinFails', all);
+  }
+  function pinPassed(id) { var all = pinFails(); if (all[id]) { delete all[id]; Store.set('kickizle.pinFails', all); } }
+  function askProfilePin(p, done) {
+    askPin(I18n.t('pinTitleEnter', { name: p.name }), function (x) { return x === p.pin; }, done, null, null, p.id);
+  }
+  /* While locked: the wait counts down and digits are ignored. */
+  function showPinLock() {
+    clearInterval(pinTimer);
+    if (!pin || !pin.lockId) return false;
+    function tick() {
+      var ms = pin ? pinLockedFor(pin.lockId) : 0;
+      if (!ms) { clearInterval(pinTimer); if (pin) el('pinMsg').textContent = ''; return; }
+      el('pinMsg').textContent = ms > 60000 ? I18n.t('pinLockedMin', { m: Math.ceil(ms / 60000) }) : I18n.t('pinLocked', { s: Math.ceil(ms / 1000) });
+    }
+    if (!pinLockedFor(pin.lockId)) return false;
+    tick();
+    pinTimer = setInterval(tick, 1000);
+    return true;
+  }
+  function askPin(title, check, done, cancel, wrongKey, lockId) {
+    pin = { entered: '', check: check, done: done, cancel: cancel, wrongKey: wrongKey || 'pinWrong', lockId: lockId || null, ret: pin ? pin.ret : Nav.getFocused() };
+    el('pinTitle').textContent = title;
+    el('pinMsg').textContent = '';
+    var pad = el('pinPad');
+    if (!pad.children.length) {
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'x'].forEach(function (k) {
+        var b = make('button', 'btn focusable', k === 'del' ? '\u232b' : k === 'x' ? '\u2715' : k);
+        b.onclick = function () { if (k === 'x') closePin(true); else pinKey(k); };
+        pad.appendChild(b);
+      });
+    }
+    drawPinDots();
+    pinOpen = true;
+    el('pinLayer').classList.remove('hidden');
+    Nav.setScope(el('pinLayer'), pad.children[0]);
+    showPinLock();
+  }
+  function drawPinDots() {
+    var dots = el('pinDots').children, n = pin ? pin.entered.length : 0;
+    for (var i = 0; i < dots.length; i++) dots[i].classList.toggle('on', i < n);
+  }
+  function pinKey(k) {
+    if (!pin) return;
+    if (pin.lockId && pinLockedFor(pin.lockId)) return;  // still waiting
+    if (k === 'del') pin.entered = pin.entered.slice(0, -1);
+    else if (pin.entered.length < 4) pin.entered += k;
+    el('pinMsg').textContent = '';
+    drawPinDots();
+    if (pin.entered.length < 4) return;
+    var code = pin.entered;
+    if (pin.check && !pin.check(code)) {
+      el('pinMsg').textContent = I18n.t(pin.wrongKey);
+      pin.entered = '';
+      setTimeout(drawPinDots, 300);
+      if (pin.lockId) {
+        pinFailed(pin.lockId);
+        if (!showPinLock()) el('pinMsg').textContent = I18n.t('pinWrongLeft', { n: pinTriesLeft(pin.lockId) });
+      }
+      return;
+    }
+    if (pin.lockId) pinPassed(pin.lockId);
+    var done = pin.done;
+    closePin(false);
+    if (done) done(code);
+  }
+  function closePin(cancelled) {
+    var st = pin;
+    pinOpen = false;
+    pin = null;
+    clearInterval(pinTimer);
+    el('pinLayer').classList.add('hidden');
+    Nav.setScope(el(current), st && st.ret);
+    if (cancelled && st && st.cancel) st.cancel();
+  }
+
+  /* ---------- A PIN profile locks again ----------
+     Turning a Samsung TV off usually only suspends the app. Back after 5+ minutes on a profile with a
+     PIN: playback stops (its place is kept) and "Who's watching?" asks the PIN again. */
+  var hiddenAt = 0;
+  function lockIfAway() {
+    var away = hiddenAt ? Date.now() - hiddenAt : 0, p = Store.profile();
+    hiddenAt = 0;
+    if (away < 300000 || !p || !p.pin || splashOpen) return false;
+    // Nothing entered yet ("Who's watching?" is the first screen): nothing to lock.
+    if ((current === 'profiles' && !stack.length) || (stack.length && stack[0].id === 'profiles')) return false;
+    // Whatever was open goes (a PIN pad too: cancelling it must not lead back into the profile).
+    if (pinOpen) { pin.cancel = null; closePin(false); }
+    if (filterOpen) closeFilter(false);
+    if (newsOpen) closeNews();
+    if (confirmOpen) closeConfirm(false);
+    if (Player.isOpen()) Player.stop();
+    clearTimeout(releaseTimer);
+    homeStale = true;  // the list is old by now; fresh one after the PIN
+    showProfiles(false);
+    selectProfile(p.id);
+    return true;
+  }
+
+  /* ---------- Preferences (Settings) ----------
+     "Ask for a profile at start" belongs to the TV; "Play the next broadcast" to the profile. */
+  function renderPrefs() {
+    var box = el('prefChips');
+    redrawKeepFocus(box, function () {
+      box.innerHTML = '';
+      [['askProfileAtStart', Store.get('kickizle.askProfile', true) !== false, function (on) { Store.set('kickizle.askProfile', on); }],
+       ['autoplayNext', Store.pget('autoplay', true) !== false, function (on) { Store.pset('autoplay', on); }]].forEach(function (o) {
+        var b = make('button', 'pill focusable' + (o[1] ? ' active' : ''), (o[1] ? '\u2713  ' : '') + I18n.t(o[0]));
+        b.onclick = function () { o[2](!o[1]); renderPrefs(); };
+        box.appendChild(b);
+      });
+    });
+  }
+
+  /* ---------- How many followed channels are live (on the Following button) ----------
+     Checked when the home screen is shown, at most every 5 minutes (one small request per channel);
+     the Following screen's own checks update it too. */
+  function updateFollowCount() {
+    var n = Store.follows().length ? (followCache.items || []).length : 0;
+    el('followCount').textContent = n ? String(n) : '';
+  }
+  function refreshFollowCount() {
+    if (!Store.follows().length) { el('followCount').textContent = ''; return; }
+    var key = Store.follows().map(function (x) { return x.slug; }).join(',');
+    if (followCache.off && followCache.key === key && Date.now() - followCache.at < 300000) { updateFollowCount(); return; }
+    loadFollowed(true, true);
+  }
+
+  /* ---------- A small yes/no dialog ---------- */
+  var confirmOpen = false, confirmYesFn = null, confirmReturn = null;
+  function confirmAsk(text, yesLabel, onYes) {
+    el('confirmText').textContent = text;
+    el('confirmYes').textContent = yesLabel;
+    confirmYesFn = onYes;
+    confirmReturn = Nav.getFocused();
+    confirmOpen = true;
+    el('confirmLayer').classList.remove('hidden');
+    Nav.setScope(el('confirmLayer'), el('confirmNo'));
+  }
+  function closeConfirm(yes) {
+    confirmOpen = false;
+    el('confirmLayer').classList.add('hidden');
+    Nav.setScope(el(current), confirmReturn);
+    if (yes && confirmYesFn) confirmYesFn();
   }
 
   /* ---------- Ayarlar ---------- */
@@ -546,9 +1045,11 @@
     if (current === 'settings') return;
     go('settings');
     renderSettings();
-    Nav.setScope(el('settings'));
+    Nav.setScope(el('settings'), el('btnEditProfile'));  // start at the top (the profile)
   }
   function renderSettings() {
+    updateBarAvatar();
+    renderPrefs();
     var langBox = el('uiLangs');
     redrawKeepFocus(langBox, function () {
       langBox.innerHTML = '';
@@ -558,37 +1059,12 @@
         langBox.appendChild(b);
       });
     });
-    var box = el('followList'), list = Store.follows();
-    redrawKeepFocus(box, function () {
-      box.innerHTML = '';
-      list.forEach(function (x, n) {
-        var row = make('div', 'follow-row'), chip = make('div', 'chip focusable'), rm = make('button', 'btn focusable', I18n.t('remove'));
-        row.id = 'followRow' + n;
-        chip.appendChild(avatar(x.pic, x.name));
-        chip.appendChild(make('span', '', x.name));
-        chip.onclick = function () { openChannel(x.slug, false); };
-        rm.onclick = function () {
-          Store.unfollow(x.slug);
-          followCache.at = 0;
-          Player.toast(I18n.t('unfollowedToast', { name: x.name }));
-          renderSettings();
-          if (!el('followRow' + n)) { var up = el('followRow' + (n - 1)); Nav.focus(up ? up.querySelector('.btn') : el('aboutRow')); }
-        };
-        row.appendChild(chip);
-        row.appendChild(rm);
-        box.appendChild(row);
-      });
-    });
-    observeImages(box);
-    // Silinen satırın yerine bir sonrakinin "Kaldır" düğmesine odaklan.
-    var f = Nav.getFocused();
-    if (current === 'settings' && (!f || !document.body.contains(f))) Nav.setScope(el('settings'));
-    el('followListNote').textContent = list.length ? '' : I18n.t('noFollows');
     renderAbout();
   }
   function setUiLang(lang) {
     if (lang === I18n.getLang()) return;
     I18n.setLang(lang);
+    Store.pset('lang', lang);  // the language belongs to this profile
     renderSettings();
     renderHomeHeader();
     loadLive(true);
@@ -620,9 +1096,10 @@
       if (err) { note.appendChild(retryButton(function () { loadLive(false); })); focusInto('home', note.firstChild); return; }
       var seen = {};
       home.items.forEach(function (x) { seen[x.slug] = true; });
-      var fresh = res.items.filter(function (x) { return !seen[x.slug]; });
+      var fresh = res.items.filter(function (x) { return !seen[x.slug] && !(home.filter.hideMature && x.isMature); });
       home.items = home.items.concat(fresh);
       home.cursor = res.next;
+      home.at = Date.now();
       home.hasMore = !!res.next && fresh.length > 0 && home.items.length < MAX_CARDS;
       fresh.forEach(function (x) { grid.appendChild(homeCard(x)); });
       observeImages(grid);
@@ -640,7 +1117,7 @@
 
   /* ---------- Start-up splash ---------- */
   var splashOpen = !!document.getElementById('splash');
-  var followPending = false, splashError = false, splashWatch = null, START_TIMEOUT_MS = 10000;
+  var splashError = false, splashWatch = null, START_TIMEOUT_MS = 10000;
   function watchStart() {
     clearTimeout(splashWatch);
     splashWatch = setTimeout(function () { if (splashOpen && home.loading) showSplashError(); }, START_TIMEOUT_MS);
@@ -666,18 +1143,22 @@
     if (!splashOpen || !s || s.classList.contains('out')) return;  // already fading or gone
     clearTimeout(splashWatch);
     s.classList.add('out');
-    if (followPending) { followPending = false; renderFollowed(true); }  // network only: fine during the fade
-    setTimeout(checkRecentLive, 1500);
+    var lastP = Store.profile();
+    var straight = Store.get('kickizle.askProfile', true) === false || Store.profiles().length === 1;  // one profile: nothing to choose
+    if (!lastP) openSetup();  // no profile yet: create the first one
+    else if (straight && !lastP.pin) enterProfile(lastP.id);
+    else {
+      showProfiles(false);  // the splash fades into "Who's watching?"
+      if (straight) selectProfile(lastP.id);  // its PIN right away
+    }
     setTimeout(function () {
       splashOpen = false;
       warm = [];  // the cards use the cached files now
       if (s.parentNode) s.parentNode.removeChild(s);
       var scs = current ? el(current).querySelectorAll('.scroller') : [];
       for (var i = 0; i < scs.length; i++) checkLazy(scs[i]);  // now load the thumbnails
-      setTimeout(maybeShowNews, 400);
-      // Continue watching is right there: have the player library ready before it's needed.
-      if (Store.continueList(1).length) setTimeout(Player.preload, 3000);
       setTimeout(function () { checkUpdate(false); }, 4000);  // well after start-up
+      maybeShowNews();  // a profile opened straight away reached home while the splash was still fading
     }, 480);
   }
   // Called when the first live list request finishes: keep the splash up at least ~1 s overall,
@@ -708,7 +1189,7 @@
       if (err) { note.appendChild(retryButton(function () { loadCategories(false); })); focusInto('categories'); return; }
       var seen = {};
       cats.items.forEach(function (x) { seen[x.id] = true; });
-      var fresh = res.items.filter(function (x) { return !seen[x.id]; });
+      var fresh = res.items.filter(function (x) { return !seen[x.id] && !(home.filter.hideMature && x.isMature); });
       cats.items = cats.items.concat(fresh);
       cats.page = res.next || cats.page;
       cats.hasMore = !!res.next && fresh.length > 0 && cats.items.length < MAX_CARDS;
@@ -721,11 +1202,12 @@
   /* A screen that had nothing to focus yet (still loading): focus its first card once there is one. */
   function focusInto(id, preferred) {
     if (current !== id) return;
-    var f = Nav.getFocused();
-    var ok = f && f.offsetWidth && (el(id).contains(f) || (el('topbar').contains(f) && wantContent !== id));
+    var f = Nav.getFocused(), waiting = wantContent === id;
+    wantContent = null;  // the screen has its content now (or its message): arrows work again
+    var ok = f && f.offsetWidth && (el(id).contains(f) || (el('topbar').contains(f) && !waiting));
     if (ok) return;
-    Nav.setScope(el(id), preferred || firstFocusable(el(id)));
-    if (el(id).contains(Nav.getFocused())) wantContent = null;
+    var target = preferred || firstFocusable(el(id));
+    if (target) Nav.setScope(el(id), target); else if (waiting) Nav.setScope(el(id), el('btnHome'));
   }
   /* One game / category: its live streams, most watched first, in the home filter's languages. */
   function openCategory(c) {
@@ -749,7 +1231,7 @@
       if (err) { note.appendChild(retryButton(function () { loadCategoryLive(false); })); focusInto('category'); return; }
       var seen = {};
       cat.items.forEach(function (x) { seen[x.slug] = true; });
-      var fresh = res.items.filter(function (x) { return !seen[x.slug]; });
+      var fresh = res.items.filter(function (x) { return !seen[x.slug] && !(home.filter.hideMature && x.isMature); });
       cat.items = cat.items.concat(fresh);
       cat.cursor = res.next;
       cat.hasMore = !!res.next && fresh.length > 0 && cat.items.length < MAX_CARDS;
@@ -810,6 +1292,7 @@
       if (!list.length && !games.length) { note.textContent = I18n.t('noResults'); focusInto('search', el('searchInput')); return; }
       // Games first (most watched first, one row), then channels.
       games.sort(function (a, b) { return b.viewers - a.viewers; });
+      if (home.filter.hideMature) games = games.filter(function (x) { return !x.isMature; });
       games.slice(0, 6).forEach(function (x) { catBox.appendChild(categoryCard(x)); });
       el('searchCatWrap').classList.toggle('hidden', !games.length);
       el('searchChanTitle').classList.toggle('hidden', !games.length || !list.length);
@@ -838,12 +1321,12 @@
     var my = ++chan.seq;
     chan.slug = slug; chan.data = null; chan.vods = []; chan.clips = null;
     // Last visit (for NEW labels), then remember this one; the 60 most recent channels.
-    var visits = Store.get('kickizle.visits', {}) || {};
+    var visits = Store.pget('visits', {}) || {};
     chan.since = visits[slug] || 0;
     visits[slug] = Date.now();
     var vs = Object.keys(visits).sort(function (a, b) { return visits[b] - visits[a]; });
     for (var vi = 60; vi < vs.length; vi++) delete visits[vs[vi]];
-    Store.set('kickizle.visits', visits);
+    Store.pset('visits', visits);
     el('channelScroll').scrollTop = 0;
     el('chAvatar').style.backgroundImage = '';
     el('chAvatar').removeAttribute('src');
@@ -851,6 +1334,7 @@
     el('chMeta').textContent = I18n.t('loading');
     el('chTitle').textContent = '';
     el('chLive').classList.add('hidden');
+    el('chMature').classList.add('hidden');
     el('btnWatchLive').classList.add('hidden');
     el('btnFollow').classList.add('hidden');
     el('vodGrid').innerHTML = '';
@@ -865,7 +1349,8 @@
       if (--pending !== 0 || my !== chan.seq) return;
       var f = Nav.getFocused();
       if (current === 'channel' && (f === openFocus || !f || !f.offsetWidth))
-        Nav.setScope(el('channel'), chan.data && chan.data.live && focusLive !== false ? el('btnWatchLive') : el('btnFollow'));
+        Nav.setScope(el('channel'), !chan.data ? (el('chMeta').querySelector('.btn') || el('vodNote').querySelector('.btn'))  // failed: the retry
+          : chan.data.live && focusLive !== false ? el('btnWatchLive') : el('btnFollow'));
       // A stream is likely next: parse the player library (~380 KB) now that the page is drawn,
       // instead of while the channel's info and broadcasts are being put on screen.
       setTimeout(Player.preload, 150);
@@ -924,6 +1409,7 @@
     el('chName').textContent = ch.name;
     el('chLive').textContent = I18n.t('live');
     el('chLive').classList.toggle('hidden', !ch.live);
+    el('chMature').classList.toggle('hidden', !(ch.live && ch.isMature));
     el('chMeta').textContent = I18n.t('followers', { n: I18n.number(ch.followers) }) +
       (ch.live ? ' · ' + I18n.t('viewers', { n: I18n.number(ch.viewers) }) + (ch.category ? ' · ' + ch.category : '') : ' · ' + I18n.t('offline'));
     el('chTitle').textContent = ch.title;
@@ -1000,7 +1486,7 @@
     enteredPlayer();
     var slug = ch.slug;
     Player.open({
-      kind: 'live', url: ch.playbackUrl, channelName: ch.name, title: ch.title,
+      kind: 'live', url: ch.playbackUrl, channelName: ch.name, title: ch.title, started: ch.started,
       channelId: ch.id, chatroomId: ch.chatroomId, viewers: ch.viewers,
       getViewers: function (cb) { Api.livestream(slug, function (err, ls) { cb(!err && ls ? ls.viewers : 0); }); },
       // Rewind: the running stream's recording (the "ongoing" past broadcast), fetched fresh if the
@@ -1017,15 +1503,26 @@
       getLiveUrl: function (cb) { Api.channel(slug, function (err, c) { cb(!err && c.live ? c.playbackUrl : null); }, true); }
     }, back);
   }
-  function playVod(v) {
-    var name = v.channel || (chan.data ? chan.data.name : chan.slug);
-    Store.saveContinue({ id: v.id, source: v.source, title: v.title, thumb: v.thumb, thumbFallback: v.thumbFallback,
-      duration: v.duration, created: v.created, channel: name, slug: v.slug || chan.slug });
-    go('player');
+  function playVod(v, replace) {
+    var name = v.channel || (chan.data ? chan.data.name : chan.slug), slug = v.slug || chan.slug;
+    Store.saveContinue({ id: v.id, source: v.source, title: v.title, thumb: v.thumb, thumbFallback: v.thumbFallback, ongoing: !!v.ongoing,
+      duration: v.duration, created: v.created, channel: name, slug: slug });
+    if (replace) Player.stop(); else go('player');
     enteredPlayer();
     Player.open({
       kind: 'vod', url: v.source, vodId: v.id, duration: v.duration,
-      channelName: name, title: v.title
+      channelName: name, title: v.title,
+      // At the end: the channel's next broadcast (the one that started after this one), if any.
+      getNext: function (cb) {
+        if (Store.pget('autoplay', true) === false) { cb(null); return; }  // turned off in Settings
+        Api.videos(slug, function (err, vods) {
+          var i = -1;
+          for (var k = 0; !err && vods && k < vods.length; k++) if (vods[k].id === v.id) i = k;
+          var nv = i > 0 ? vods[i - 1] : null;  // newest first: the newer one is just before it
+          cb(nv && !nv.ongoing && nv.source ? nv : null);  // (a running stream is watched live instead)
+        });
+      },
+      playNext: function (nv) { nv.channel = name; nv.slug = slug; playVod(nv, true); }
     }, back);
   }
 
@@ -1133,7 +1630,7 @@
       // before this feature (1.0.6 or older) shows the recent lists.
       var ui = null;
       try { ui = localStorage.getItem('kickizle.ui'); } catch (e) {}
-      var used = Store.recent().length || Store.follows().length || Store.get('kickizle.filter', null) || ui;
+      var used = Store.recent().length || Store.follows().length || Store.pget('filter', null) || ui;
       if (!used) return;
       seen = '1.0.5';
     }
@@ -1157,6 +1654,25 @@
       e.preventDefault();
       return;
     }
+    if (pinOpen) {
+      if (code >= 48 && code <= 57) pinKey(String(code - 48));
+      else if (code === K.LEFT) Nav.move('left');
+      else if (code === K.RIGHT) Nav.move('right');
+      else if (code === K.UP) Nav.move('up');
+      else if (code === K.DOWN) Nav.move('down');
+      else if (code === K.ENTER) { var pf = Nav.getFocused(); if (pf) pf.click(); }
+      else if (Nav.isBack(code)) closePin(true);
+      e.preventDefault();
+      return;
+    }
+    if (confirmOpen) {
+      if (code === K.LEFT) Nav.move('left');
+      else if (code === K.RIGHT) Nav.move('right');
+      else if (code === K.ENTER) { var cf = Nav.getFocused(); if (cf) cf.click(); }
+      else if (Nav.isBack(code)) closeConfirm(false);
+      e.preventDefault();
+      return;
+    }
     if (filterOpen) {
       if (code === K.LEFT) Nav.move('left');
       else if (code === K.RIGHT) Nav.move('right');
@@ -1176,15 +1692,21 @@
       else if (code === K.IME_CANCEL || code === K.ESC || code === K.BACK) { input.blur(); e.preventDefault(); }
       return;
     }
+    var nameBox = el('profileName');
+    if (document.activeElement === nameBox) {  // typing a profile name
+      if (code === K.ENTER || code === K.IME_DONE || code === K.DOWN) { nameBox.blur(); Nav.move('down'); e.preventDefault(); }
+      else if (code === K.IME_CANCEL || code === K.ESC || code === K.BACK) { nameBox.blur(); e.preventDefault(); }
+      return;
+    }
 
-    if (code === K.LEFT || code === K.RIGHT || code === K.UP || code === K.DOWN) wantContent = null;
+    if ((code === K.LEFT || code === K.RIGHT || code === K.UP || code === K.DOWN) && wantContent === current) { e.preventDefault(); return; }
     if (code === K.LEFT) Nav.move('left');
     else if (code === K.RIGHT) Nav.move('right');
     else if (code === K.UP) Nav.move('up');
     else if (code === K.DOWN) Nav.move('down');
     else if (code === K.ENTER) {
       var f = Nav.getFocused();
-      if (f === input) input.focus(); else if (f) f.click();
+      if (f === input || f === nameBox) f.focus(); else if (f) f.click();
     } else if (Nav.isBack(code)) back();
     else return;
     e.preventDefault();
@@ -1199,17 +1721,28 @@
     renderRecent();
     renderContinue();
     try { localStorage.removeItem('kickizle.homeCache'); localStorage.removeItem('kickizle.followLive'); } catch (e) {}  // from a dev build
-    if (splashOpen && Store.follows().length) {
-      // Reserve the row now so nothing jumps later; its requests start when the splash fades.
-      el('followWrap').classList.remove('hidden');
-      el('followNote').textContent = I18n.t('loading');
-      followPending = true;
-    } else renderFollowed(true);
+    updateBarAvatar();
 
     Nav.setShared(el('topbar'));
+    updateBarClock();
+    setInterval(function () { if (current !== 'player' && !document.hidden) updateBarClock(); }, 20000);
+    // Sitting on the home screen: the live count stays fresh (refreshFollowCount waits 5 minutes between checks).
+    setInterval(function () { if (current === 'home' && !document.hidden && !splashOpen) refreshFollowCount(); }, 60000);
     el('btnHome').onclick = goHome;
     el('btnSearch').onclick = openSearch;
     el('btnCategories').onclick = openCategories;
+    el('btnFollowed').onclick = openFollowed;
+    el('btnFollowedEdit').onclick = function () { followedEdit = !followedEdit; drawFollowedScreen(followCache.items || [], followCache.off || []); Nav.focus(el('btnFollowedEdit')); };
+    el('btnEditProfile').onclick = function () { openProfileEdit(Store.profileId()); };
+    el('btnSwitchProfile').onclick = function () { showProfiles(true); };
+    el('btnManageProfiles').onclick = function () { profilesManage = !profilesManage; renderProfiles(el('btnManageProfiles')); };
+    el('btnProfileSave').onclick = saveProfile;
+    el('btnProfileCancel').onclick = back;
+    el('btnProfileDelete').onclick = deleteProfile;
+    el('btnPinSet').onclick = setPin;
+    el('btnPinRemove').onclick = function () { editPin = null; renderPinRow(); Nav.focus(el('btnPinSet')); };
+    el('confirmYes').onclick = function () { closeConfirm(true); };
+    el('confirmNo').onclick = function () { closeConfirm(false); };
     el('aboutRow').onclick = function () { el('aboutStatus').textContent = I18n.t('loading'); checkUpdate(true); };
     readVersion(function (v) { appVersion = v; renderAbout(); maybeShowNews(); });
     el('newsOk').onclick = closeNews;
@@ -1226,7 +1759,8 @@
 
     document.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) Player.pauseForBackground(); else Player.resumeFromBackground();
+      if (document.hidden) { hiddenAt = Date.now(); Player.pauseForBackground(); }
+      else if (!lockIfAway()) Player.resumeFromBackground();
     });
     // Fareyle test için: fare gerçekten hareket edince üzerindeki öğeye odaklan.
     // (Sayfa imlecin altında kayınca tarayıcı da olay üretir; onları ve tuş basımından hemen sonrasını yok say.)

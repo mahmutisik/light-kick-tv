@@ -5,6 +5,66 @@ File** → `LightKickTV.wgt` from the release. Followed channels, resume points 
 
 <!-- Each release's notes on GitHub are taken from its section below (scripts/release_notes.py). -->
 
+## v1.2.0
+
+- **Profiles**: after the splash, "Who's watching?" lets you pick a profile (up to 5). Each profile
+  has its own followed channels, recently watched channels, Continue watching, resume points,
+  Watched/New labels, recent searches and stream filter. Add, rename, change the picture (10 to
+  choose from) or delete profiles there ("Manage profiles"); deleting asks first.
+- **First start**: a new install starts on "Create your profile" (name, picture, optional PIN).
+  After an update, the same screen says profiles have arrived and the followed channels, history
+  and Continue watching kept so far move into the profile created there. With one profile, later
+  starts open it straight away.
+- **Followed screen**: "Following" in the top bar lists every followed channel, the live ones first
+  (most watched first), then the others with when they were last live. The followed-live row on
+  the home screen is gone.
+- **Profile picture in the top bar**: it replaces the gear and still opens Settings, which now has
+  "Edit profile" and "Switch profile".
+- **Unfollow from the Following screen**: "Edit" marks every card "Unfollow"; OK removes it. The
+  followed list in Settings is gone (it lives on the Following screen now).
+- **"Last live" in minutes and hours** for the past day ("3 h ago"), then "Yesterday", "3 days ago".
+- **Interface language per profile**: each profile keeps the language chosen in its Settings; a new
+  profile starts with the current one.
+- **Clock**: in the top bar, and in the player (top right) with, live, how long the stream has been
+  on ("Live for 2h 15m"). With chat open, the player's info stops at the chat instead of running
+  under it.
+- **Up next**: when a past broadcast ends, the channel's next broadcast (the one that started after
+  it) begins after a 10-second countdown; OK starts it now, Back cancels. If there is no newer one
+  (or the next is still live), the player closes as before.
+- **18+ filter**: "Hide 18+ streams" in the stream filter (off by default, per profile) removes
+  streams and categories Kick marks as mature from the home list, categories, category pages and
+  game results. Mature streams that are shown carry an "18+" badge.
+  A channel page shows the badge too when its live stream is marked mature.
+- **Profile PIN** (optional): a 4-digit PIN asked before entering, editing or deleting a profile,
+  typed with the remote's number keys or an on-screen pad. A profile without a PIN opens as before.
+  A wrong PIN says how many tries are left; after 5 it waits 1 minute, then 5, then 15 for every
+  further 5 (restarting the app doesn't reset it, the right PIN does). A new PIN that doesn't match
+  its second entry starts again from the first.
+  Coming back to the app after 5+ minutes away (a Samsung TV turned off usually only suspends it)
+  on a profile with a PIN stops playback and asks the PIN again. The PIN is kept on the TV only, as
+  a light lock for a shared TV.
+- **Preferences** in Settings: "Ask for a profile at start" (on by default; when off, the app opens
+  the last profile, still asking its PIN if it has one) and "Play the next broadcast automatically"
+  (per profile, on by default). With a single profile without a PIN, the app opens straight to it.
+  Switching to a profile with the same stream filter keeps the home list just loaded.
+- **Live count on Following**: the top-bar button shows how many followed channels are live,
+  checked on the home screen at most every 5 minutes.
+- **Fixes** (from a full review of the changes since 1.0.8):
+  - Back could show the wrong channel or category after reaching the same kind of page again
+    through the top bar, and the logo could stop short of the home screen after a lot of hopping
+    between Search and Categories. Each screen is now in the history only once.
+  - Arrow keys pressed while a category page was still loading could leave the focus on the top
+    bar; they now wait, and the first card is focused when the streams arrive.
+  - A recording that is still running, opened from Continue watching, no longer uses a cached
+    playlist, so rewinding into it isn't shorter than the real recording.
+  - If the remembered chat server settings stop working, chat fetches fresh ones after the second
+    failed attempt instead of retrying for up to a day.
+  - At the "Press OK to go live" prompt, → followed by Back now leaves the player as expected.
+  - The red dot on recent channels only trusts the home stream list while it is fresh, and asks
+    again for followed channels whose check failed.
+  - When a channel page can't load, the focus goes to its Retry button; Settings opens on the
+    current interface language.
+
 ## v1.1.3
 
 - **Fewer requests on the home screen**: the live dot on recently watched channels no longer asks

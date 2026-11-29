@@ -11,7 +11,8 @@ var Nav = (function () {
   function registerKeys() {
     try {
       if (window.tizen && tizen.tvinputdevice) {
-        var keys = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind'];
+        var keys = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind',
+          '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
         if (tizen.tvinputdevice.registerKeyBatch) tizen.tvinputdevice.registerKeyBatch(keys);
         else for (var i = 0; i < keys.length; i++) tizen.tvinputdevice.registerKey(keys[i]);
       }
