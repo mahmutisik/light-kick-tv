@@ -5,6 +5,15 @@ File** → `LightKickTV.wgt` from the release. Followed channels, resume points 
 
 <!-- Each release's notes on GitHub are taken from its section below (scripts/release_notes.py). -->
 
+## v1.3.1
+
+- **Past broadcasts are back**: Kick stopped sending the video address in its list of a channel's
+  past broadcasts, so none were shown. The app now reads Kick's new list (web.kick.com) and asks
+  for a broadcast's address when it is focused or opened (one small request, usually done before
+  OK). Resume points, "Watched" marks and view counts saved before keep working (the broadcasts are
+  matched with Kick's older list), and each past broadcast now shows its own preview picture.
+  Up next, rewinding a live stream and the Following screen's "last live" use the new list too.
+
 ## v1.3.0
 
 - **Playback speed for past broadcasts**: ↑ in the player opens the quality menu with a second

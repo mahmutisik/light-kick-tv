@@ -325,10 +325,14 @@
     body.appendChild(sub);
     c.appendChild(body);
     c.onclick = function () { playVod(v); };
-    // Focused for a moment: get its playlists ready (not for a running stream: its list still grows).
-    if (!v.ongoing) c.onfocusnav = function () {
+    // Focused for a moment: get its video address and playlists ready (not the playlists of a
+    // running stream: its list still grows).
+    c.onfocusnav = function () {
       clearTimeout(vodWarmTimer);
-      vodWarmTimer = setTimeout(function () { if (Nav.getFocused() === c) Player.prefetchVod(v.source); }, 350);
+      vodWarmTimer = setTimeout(function () {
+        if (Nav.getFocused() !== c) return;
+        Api.vodSource(v, function (src) { if (src && !v.ongoing && Nav.getFocused() === c) Player.prefetchVod(src); });
+      }, 350);
     };
     return c;
   }
@@ -1612,8 +1616,9 @@
         function pick(vods) { for (var i = 0; vods && i < vods.length; i++) if (vods[i].ongoing) return vods[i]; return null; }
         Api.videos(slug, function (err, vods) {
           var v = !err && pick(vods);
-          if (v) { cb(v.source, v.created); return; }
-          Api.videos(slug, function (e2, v2) { var w = !e2 && pick(v2); cb(w ? w.source : null, w ? w.created : null); }, true);
+          function give(x) { if (!x) { cb(null, null); return; } Api.vodSource(x, function (src) { cb(src, x.created); }); }
+          if (v) { give(v); return; }
+          Api.videos(slug, function (e2, v2) { give(!e2 && pick(v2)); }, true);
         });
       },
       // Back to live: always a fresh link.
@@ -1621,6 +1626,16 @@
     }, back);
   }
   function playVod(v, replace) {
+    // Kick's list no longer carries the video address: ask for it first (usually already there,
+    // fetched while the card was focused).
+    if (!v.source) {
+      var from = current;
+      Api.vodSource(v, function (src) {
+        if (current !== from) return;  // moved on meanwhile
+        if (src) playVod(v, replace); else toast(I18n.t('loadFailed'));
+      });
+      return;
+    }
     var name = v.channel || (chan.data ? chan.data.name : chan.slug), slug = v.slug || chan.slug;
     Store.saveContinue({ id: v.id, source: v.source, title: v.title, thumb: v.thumb, thumbFallback: v.thumbFallback, ongoing: !!v.ongoing,
       duration: v.duration, created: v.created, channel: name, slug: slug });
@@ -1636,7 +1651,7 @@
           var i = -1;
           for (var k = 0; !err && vods && k < vods.length; k++) if (vods[k].id === v.id) i = k;
           var nv = i > 0 ? vods[i - 1] : null;  // newest first: the newer one is just before it
-          cb(nv && !nv.ongoing && nv.source ? nv : null);  // (a running stream is watched live instead)
+          cb(nv && !nv.ongoing ? nv : null);  // (a running stream is watched live instead)
         });
       },
       playNext: function (nv) { nv.channel = name; nv.slug = slug; playVod(nv, true); }

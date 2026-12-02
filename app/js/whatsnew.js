@@ -2,6 +2,21 @@
    a matching section to CHANGELOG.md. Languages missing from an entry fall back to English. */
 var WhatsNew = [
   {
+    v: '1.3.1',
+    items: {
+      en: ['Past broadcasts show and play again (Kick changed how it lists them).'],
+      tr: ['Geçmiş yayınlar yeniden görünüyor ve oynatılıyor (Kick listeleme şeklini değiştirmişti).'],
+      es: ['Las emisiones pasadas vuelven a aparecer y reproducirse (Kick cambió cómo las lista).'],
+      ar: ['عادت البثوث السابقة للظهور والتشغيل (غيّرت Kick طريقة عرضها).'],
+      pt: ['As transmissões passadas voltaram a aparecer e tocar (a Kick mudou como as lista).'],
+      de: ['Vergangene Übertragungen erscheinen und laufen wieder (Kick hat ihre Liste geändert).'],
+      fr: ['Les diffusions passées réapparaissent et se lisent à nouveau (Kick a changé leur liste).'],
+      ru: ['Записи эфиров снова видны и воспроизводятся (Kick изменил их список).'],
+      pl: ['Poprzednie transmisje znów się pokazują i odtwarzają (Kick zmienił ich listę).'],
+      it: ['Le trasmissioni passate tornano visibili e riproducibili (Kick ha cambiato il loro elenco).']
+    }
+  },
+  {
     v: '1.3.0',
     items: {
       en: ['Playback speed for past broadcasts (↑ in the player), an About section on channel pages, and a notice on the home screen when a followed channel goes live.',

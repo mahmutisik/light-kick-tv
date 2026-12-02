@@ -134,35 +134,61 @@ var Api = (function () {
     });
   }
 
-  /* Past-broadcast preview. Since late Nov 2026 Kick's API gives every past broadcast the same
-     image (the channel's current thumbnail). Each broadcast still has its own preview on
-     images.kick.com, addressed by the two IDs in its video URL:
-       stream.kick.com/.../ivs/v1/<account>/<contentId>/<y>/<m>/<d>/<h>/<min>/<sessionId>/media/hls/master.m3u8
-       -> images.kick.com/video_thumbnails/<contentId>/<sessionId>/480.webp
-     The API's image is kept as a fallback layer under it. */
-  function vodThumbs(x) {
-    var api = pickImage(x.thumbnail, 480);
-    if (/images\.kick\.com\/video_thumbnails\//.test(api)) return { thumb: api, fallback: '' };  // already per-broadcast
-    var m = /\/ivs\/v1\/\d+\/([A-Za-z0-9]+)\/\d+\/\d+\/\d+\/\d+\/\d+\/([A-Za-z0-9]+)\/media\//.exec(x.source || '');
-    if (!m) return { thumb: api, fallback: '' };
-    return { thumb: 'https://images.kick.com/video_thumbnails/' + m[1] + '/' + m[2] + '/480.webp', fallback: api };
-  }
-
+  /* Past broadcasts. Since Dec 2026 Kick lists them at web.kick.com by channel id, with new ids,
+     their own preview pictures and lengths in seconds, but without the video address: that comes
+     with each broadcast's own details (vodSource). The older list (kick.com/api/v2) is still read
+     alongside, matched by start time, for the ids resume points and "Watched" marks were saved
+     under, and the view counts; without it the new ids are used. */
   function videos(slug, cb, fresh) {
-    cachedGet('https://kick.com/api/v2/channels/' + encodeURIComponent(slug) + '/videos', function (err, d) {
-      if (err) { cb(err); return; }
-      var list = Array.isArray(d) ? d : (d && d.data) || [];
-      cb(null, list.map(function (x) {
-        var th = vodThumbs(x);
+    var oldList = null, oldDone = false, newRes = null, finished = false;
+    function done() {
+      if (finished || !oldDone || !newRes) return;
+      finished = true;
+      if (newRes.err) { cb(newRes.err); return; }
+      var byStart = {};
+      (oldList || []).forEach(function (o) {
+        var t = timeOf(o.start_time || o.created_at);
+        if (t) byStart[Math.round(t / 1000)] = o;
+      });
+      cb(null, newRes.list.map(function (x) {
+        var t = Math.round(timeOf(x.start_time) / 1000), old = byStart[t] || byStart[t - 1] || byStart[t + 1] || null;
         return {
-          id: (x.video && x.video.uuid) || String(x.id), title: x.session_title || '',
-          source: x.source || '', duration: (x.duration || 0) / 1000, ongoing: !!x.is_live,
-          created: x.start_time || x.created_at || '', views: (x.video && x.video.views) || x.views || 0,
-          category: x.categories && x.categories[0] ? x.categories[0].name : '',
-          thumb: th.thumb, thumbFallback: th.fallback
+          id: (old && old.video && old.video.uuid) || x.id, vid: x.id, channelId: newRes.cid,
+          title: x.title || '', source: x.recording_url || '', duration: x.duration || 0, ongoing: !!x.is_live,
+          created: x.start_time || '', views: old ? (old.video && old.video.views) || old.views || 0 : 0,
+          category: x.category ? x.category.name || '' : '',
+          thumb: pickImage(x.thumbnail, 480), thumbFallback: ''
         };
-      }).filter(function (x) { return !!x.source; }));
+      }).filter(function (x) { return !!x.vid; }));
+    }
+    cachedGet('https://kick.com/api/v2/channels/' + encodeURIComponent(slug) + '/videos', function (err, d) {
+      oldList = err ? null : (Array.isArray(d) ? d : (d && d.data) || []);
+      oldDone = true;
+      done();
     }, fresh);
+    channel(slug, function (err, ch) {
+      if (err) { newRes = { err: err }; done(); return; }
+      cachedGet('https://web.kick.com/api/v1/channels/' + ch.id + '/videos', function (e2, d) {
+        newRes = e2 ? { err: e2 } : { cid: ch.id, list: (d && d.data) || [] };
+        done();
+      }, fresh);
+    });
+  }
+  /* A past broadcast's video address (asked once, kept in the item). */
+  function vodSource(v, cb) {
+    if (v.source) { setTimeout(function () { cb(v.source); }, 0); return; }
+    if (!v.vid || !v.channelId) { setTimeout(function () { cb(null); }, 0); return; }
+    cachedGet('https://web.kick.com/api/v1/channels/' + v.channelId + '/videos/' + encodeURIComponent(v.vid), function (err, d) {
+      var url = !err && d && d.data && d.data.recording_url;
+      if (url) v.source = url;
+      cb(url || null);
+    });
+  }
+  function timeOf(s) {
+    if (!s) return 0;
+    s = String(s);
+    var t = new Date(s.replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(s) ? '' : 'Z')).getTime();
+    return isNaN(t) ? 0 : t;
   }
 
   /* Games / categories ("subcategories" in Kick's API): id, name, viewers, portrait banner. */
@@ -272,6 +298,6 @@ var Api = (function () {
   return {
     DEV: DEV, proxied: proxied,
     setSimulate: function (mode) { if (DEV) simulate = mode || ''; },
-    livestreams: livestreams, categories: categories, clips: clips, latestRelease: latestRelease, channel: channel, livestream: livestream, videos: videos, chatHistory: chatHistory, search: search, chatConfig: chatConfig
+    livestreams: livestreams, categories: categories, clips: clips, latestRelease: latestRelease, channel: channel, livestream: livestream, videos: videos, vodSource: vodSource, chatHistory: chatHistory, search: search, chatConfig: chatConfig
   };
 }());
