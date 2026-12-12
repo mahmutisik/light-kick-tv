@@ -1,0 +1,73 @@
+Remote Web Inspector log excerpts from Samsung UN50NU7100 / Tizen 4.0.
+UTC timestamps are recorded by the diagnostic PC.
+Repeated events per session and Console duplicates are omitted.
+No native crash stack was available. DISCONNECTED alone does not identify a native cause.
+
+
+2026-12-12T11:37:30.190Z CONNECTED
+2026-12-12T11:37:30.211Z EVAL monitor installed
+2026-12-12T11:39:02.437Z ["[TV-DIAG] Hls", "1.7.3", "legacy", true]
+2026-12-12T11:39:04.593Z ["[TV-DIAG]", "hlsManifestParsed", "", false]
+2026-12-12T11:39:04.598Z ["[TV-DIAG]", "loadstart", 0, 0, 0, 0]
+2026-12-12T11:39:04.602Z ["[TV-DIAG]", "hlsMediaAttached", "", false]
+2026-12-12T11:39:05.825Z WEBSOCKET ERROR
+2026-12-12T11:39:05.825Z DISCONNECTED code=1006 reason=
+
+2026-12-12T11:40:11.103Z CONNECTED
+2026-12-12T11:40:11.161Z EVAL monitor installed
+
+2026-12-12T11:40:38.773Z CONNECTED
+2026-12-12T11:40:39.182Z WEBSOCKET ERROR
+2026-12-12T11:40:39.182Z DISCONNECTED code=1006 reason=
+
+2026-12-12T11:41:06.680Z CONNECTED
+2026-12-12T11:41:06.714Z EVAL monitor installed
+2026-12-12T11:41:07.170Z EVAL {"buttons":[{"id":"btnSearch","text":"Buscar"}],"player":true,"api":true}
+2026-12-12T11:41:09.733Z EVAL {"focus":[{"id":"btnSearch","text":"Buscar"}]}
+2026-12-12T11:41:28.178Z EVAL channel opened
+2026-12-12T11:41:30.182Z ["[TV-DIAG] Hls", "1.7.3", "legacy", true]
+2026-12-12T11:41:36.439Z ["[TV-DIAG]", "hlsManifestLoading", "{}"]
+2026-12-12T11:41:36.455Z ["[TV-DIAG]", "hlsMediaAttaching", "{}"]
+2026-12-12T11:41:36.462Z EVAL play requested
+2026-12-12T11:41:36.677Z ["[TV-DIAG]", "hlsManifestParsed", "{\"levels\":[null,null,null,null,null]}"]
+2026-12-12T11:41:36.677Z ["[TV-DIAG]", "hlsLevelSwitching", "{\"level\":2,\"audioCodec\":\"mp4a.40.2\",\"videoCodec\":\"avc1.4D401F\"}"]
+2026-12-12T11:41:36.684Z ["[TV-DIAG]", "hlsLevelLoading", "{\"level\":2}"]
+2026-12-12T11:41:36.689Z ["[TV-DIAG]", "loadstart", 0, 0, 0, 0]
+2026-12-12T11:41:36.692Z ["[TV-DIAG]", "hlsMediaAttached", "{}"]
+2026-12-12T11:41:36.763Z ["[TV-DIAG]", "hlsLevelLoaded", "{\"level\":2}"]
+2026-12-12T11:41:36.764Z ["[TV-DIAG]", "hlsLevelUpdated", "{\"level\":2}"]
+2026-12-12T11:41:37.085Z WEBSOCKET ERROR
+2026-12-12T11:41:37.085Z DISCONNECTED code=1006 reason=
+
+2026-12-12T11:42:13.358Z CONNECTED
+2026-12-12T11:42:13.384Z EVAL monitor installed
+2026-12-12T11:42:17.783Z ["[TV-DIAG] Hls", "1.4.14", "legacy", true]
+2026-12-12T11:42:23.617Z EVAL channel opened with Hls 1.4.14
+2026-12-12T11:42:31.903Z ["[TV-DIAG]", "hlsManifestLoading", "{}"]
+2026-12-12T11:42:31.914Z ["[TV-DIAG]", "hlsMediaAttaching", "{}"]
+2026-12-12T11:42:31.920Z EVAL play requested
+2026-12-12T11:42:32.175Z ["[TV-DIAG]", "hlsManifestParsed", "{\"levels\":[null,null,null,null,null]}"]
+2026-12-12T11:42:32.175Z ["[TV-DIAG]", "hlsLevelSwitching", "{\"audioCodec\":\"mp4a.40.2\",\"videoCodec\":\"avc1.4D401F\",\"level\":2}"]
+2026-12-12T11:42:32.178Z ["[TV-DIAG]", "hlsLevelLoading", "{\"level\":2}"]
+2026-12-12T11:42:32.180Z ["[TV-DIAG]", "loadstart", 0, 0, 0, 0]
+2026-12-12T11:42:32.181Z ["[TV-DIAG]", "hlsMediaAttached", "{}"]
+2026-12-12T11:42:32.246Z ["[TV-DIAG]", "hlsLevelLoaded", "{\"level\":2}"]
+2026-12-12T11:42:32.247Z ["[TV-DIAG]", "hlsLevelUpdated", "{\"level\":2}"]
+2026-12-12T11:42:32.291Z ["[TV-DIAG]", "hlsFragLoading", "{}"]
+2026-12-12T11:42:32.731Z ["[TV-DIAG]", "hlsBufferCreated", "{}"]
+2026-12-12T11:42:32.771Z ["[TV-DIAG]", "hlsFragLoaded", "{}"]
+2026-12-12T11:42:32.772Z ["[TV-DIAG]", "hlsFragParsed", "{}"]
+2026-12-12T11:42:33.767Z ["[TV-DIAG]", "hlsBufferAppended", "{\"type\":\"audio\"}"]
+2026-12-12T11:42:33.793Z ["[TV-DIAG]", "hlsFragBuffered", "{}"]
+2026-12-12T11:42:33.809Z ["[TV-DIAG]", "loadedmetadata", 1, 852, 480, 0]
+2026-12-12T11:42:34.744Z ["[TV-DIAG]", "loadeddata", 4, 852, 480, 0]
+2026-12-12T11:42:34.746Z ["[TV-DIAG]", "playing", 4, 852, 480, 0]
+2026-12-12T11:42:58.861Z EVAL {"hls":"1.4.14","legacy":true,"readyState":3,"paused":false,"time":42.126,"width":852,"height":480,"error":null}
+2026-12-12T11:43:49.318Z EVAL {"hls":"1.4.14","readyState":4,"paused":true,"time":10705.77,"width":852,"height":480,"error":null}
+2026-12-12T11:47:47.193Z EVAL {"version":"1.4.14","time":220.006,"paused":false}
+2026-12-12T11:47:54.778Z EVAL {"levels":[{"height":160,"bitrate":230000},{"height":360,"bitrate":630000},{"height":480,"bitrate":1427999},{"height":720,"bitrate":3422999},{"height":1080,"bitrate":8713650}],"video":{"time":227.584,"paused":false}}
+2026-12-12T11:48:05.456Z EVAL testing 720p, Hls 1.4.14
+2026-12-12T11:48:05.767Z ["[TV-DIAG]", "hlsError", "{\"type\":\"mediaError\",\"details\":\"bufferStalledError\",\"fatal\":false}"]
+2026-12-12T11:48:31.848Z EVAL {"test":"720p","hls":"1.4.14","time":263.468,"width":1280,"height":720,"paused":false,"readyState":4,"error":null}
+2026-12-12T11:48:40.518Z EVAL testing 1080p, Hls 1.4.14
+2026-12-12T11:49:06.060Z EVAL {"test":"1080p","hls":"1.4.14","time":296.444,"width":1920,"height":1080,"paused":false,"readyState":4,"error":null}

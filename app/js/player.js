@@ -2,6 +2,25 @@
 var Player = (function () {
   'use strict';
   var K = Nav.KEY;
+  // Samsung 2018 TVs (NU7100 / Tizen 4) use an old MSE implementation.
+  // Keep this profile local to old Samsung TVs; desktop and newer TVs are unchanged.
+  var ua = navigator.userAgent || '';
+  var tvVersion = /Tizen[\/ ](\d+)/i.exec(ua);
+  var chromeVersion = /Chrome\/(\d+)/i.exec(ua);
+  var legacyTV = !!((tvVersion && +tvVersion[1] <= 4) ||
+    (/SMART-TV|SMARTTV/i.test(ua) && chromeVersion && +chromeVersion[1] <= 56));
+  function chatEnabled() { return Store.get(legacyTV ? 'kickizle.chat.legacy' : 'kickizle.chat', !legacyTV); }
+  function qualityKey() { return legacyTV ? 'kickizle.quality.legacy' : 'kickizle.quality'; }
+  function safeLevel(list) {
+    var pick = -1, low = 0;
+    for (var i = 0; i < list.length; i++) {
+      if ((list[i].bitrate || 0) < (list[low].bitrate || 0)) low = i;
+      if (list[i].height > 0 && list[i].height <= 720 &&
+          (pick < 0 || list[i].height > list[pick].height ||
+           (list[i].height === list[pick].height && list[i].bitrate < list[pick].bitrate))) pick = i;
+    }
+    return pick < 0 ? low : pick;
+  }
   var video, hls = null, opts = null, onExit = null;
   var osdTimer = null, seekTimer = null, saveTimer = null, retryTimer = null;
   var pendingSeek = null, lastSeekAt = 0, seekStreak = 0, retries = 0;
@@ -105,7 +124,7 @@ var Player = (function () {
   var SPEEDS = [0.75, 1, 1.25, 1.5, 2], speed = 1;
   function speedLabel(r) { return String(r).replace('.', I18n.t('decimalSep')) + '\u00d7'; }
   function applySpeed() {
-    var r = isVod() ? speed : 1;
+    var r = !legacyTV && isVod() ? speed : 1;
     try { video.defaultPlaybackRate = r; video.playbackRate = r; } catch (e) {}
   }
 
@@ -127,7 +146,10 @@ var Player = (function () {
     if (!hlsLoading) {
       hlsLoading = [];
       var s = document.createElement('script');
-      s.src = 'lib/hls.light.min.js';
+      // 1.7.3 terminates the NU7100 web process after LEVEL_UPDATED, before
+      // FRAG_LOADING. 1.4.14 was tested on the same TV/stream and reaches playing.
+      // Keep the older MSE path confined to legacy TVs, not all installations.
+      s.src = legacyTV ? 'lib/hls.legacy.light.min.js' : 'lib/hls.light.min.js';
       s.onload = s.onerror = function () { var q = hlsLoading; hlsLoading = null; for (var i = 0; i < q.length; i++) q[i](); };
       document.head.appendChild(s);
     }
@@ -224,8 +246,10 @@ var Player = (function () {
      connection allows. -> { i, fixed } */
   var BW_KEY = 'kickizle.bw';
   function pickStartLevel(levels, vod) {
-    var pref = Store.get('kickizle.quality', 'auto'), i, best = 0;
+    var pref = Store.get(qualityKey(), 'auto'), i, best = 0;
     if (pref !== 'auto') for (i = 0; i < levels.length; i++) if (levels[i].height === pref) return { i: i, fixed: true };
+    // Legacy Auto starts at/caps at 720p; manual choices (including 1080p) are kept.
+    if (legacyTV) return { i: safeLevel(levels), fixed: false };
     for (i = 1; i < levels.length; i++) if (levels[i].height > levels[best].height || (levels[i].height === levels[best].height && levels[i].bitrate > levels[best].bitrate)) best = i;
     if (!vod) return { i: best, fixed: false };
     // Kick's declared bitrates aren't reliable (some recordings list 1080p below 720p), so a quality's
@@ -345,7 +369,7 @@ var Player = (function () {
   function loadNow(url, startAt) {
     if (window.Hls && Hls.isSupported()) {
       var cfg = {
-        enableWorker: true, startPosition: (startTarget !== null ? startTarget : startAt) || -1,
+        enableWorker: !legacyTV, startPosition: (startTarget !== null ? startTarget : startAt) || -1,
         capLevelToPlayerSize: false, enableWebVTT: false, enableIMSC1: false, enableCEA708Captions: false,
         // TV belleği az: VOD'da ~30 sn, canlıda ~15 sn ileriyi tut.
         maxBufferLength: isVod() ? 30 : 15, maxMaxBufferLength: isVod() ? 40 : 20, backBufferLength: isVod() ? 10 : 5,
@@ -359,14 +383,22 @@ var Player = (function () {
         liveSyncDuration: liveTarget, liveMaxLatencyDuration: 24, maxLiveSyncPlaybackRate: 1.08, liveSyncOnStallIncrease: 0,
         manifestLoadingMaxRetry: 4, levelLoadingMaxRetry: 4, fragLoadingMaxRetry: 6
       };
+      if (legacyTV) {
+        cfg.maxBufferLength = isVod() ? 10 : 6;
+        cfg.maxMaxBufferLength = isVod() ? 15 : 10;
+        cfg.backBufferLength = 0;
+        cfg.maxBufferSize = 8 * 1000 * 1000;
+        cfg.maxLiveSyncPlaybackRate = 1;
+        cfg.lowLatencyMode = false;
+      }
       if (Api.DEV) cfg.xhrSetup = function (xhr, u) { xhr.open('GET', Api.proxied(u), true); };
       if (alignResume && isVod() && !opts.rewind) cfg.startOnSegmentBoundary = true;
       alignResume = false;  // only for this opening
-      if (CAN_STREAM && isVod() && /^https:\/\/stream\.kick\.com\//.test(url)) {
+      if (!legacyTV && CAN_STREAM && isVod() && /^https:\/\/stream\.kick\.com\//.test(url)) {
         cfg.progressive = true;
         if (Api.DEV) cfg.fetchSetup = function (context, init) { return new Request(Api.proxied(context.url), init); };
       }
-      cfg.startFragPrefetch = true;
+      cfg.startFragPrefetch = !legacyTV;
       try { cfg.pLoader = makePlaylistLoader(); } catch (e) {}
       if (startPaused) { cfg.maxBufferLength = 1; cfg.maxMaxBufferLength = 1; }  // just the frame
       hls = new Hls(cfg);
@@ -388,6 +420,7 @@ var Player = (function () {
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
         levels = hls.levels || [];
         try { hls.subtitleTrack = -1; hls.subtitleDisplay = false; } catch (e) {}
+        if (legacyTV && levels.length) hls.autoLevelCapping = safeLevel(levels);
         var pick = pickStartLevel(levels, isVod());
         if (pick.fixed) hls.currentLevel = pick.i; else hls.startLevel = pick.i;
         if (!startPaused) play();
@@ -457,8 +490,8 @@ var Player = (function () {
   function setFrameBuffer(on) {
     if (!hls) return;
     var c = hls.config;
-    c.maxBufferLength = on ? 1 : (isVod() ? 30 : 15);
-    c.maxMaxBufferLength = on ? 1 : (isVod() ? 40 : 20);
+    c.maxBufferLength = on ? 1 : (legacyTV ? (isVod() ? 10 : 6) : (isVod() ? 30 : 15));
+    c.maxMaxBufferLength = on ? 1 : (legacyTV ? (isVod() ? 15 : 10) : (isVod() ? 40 : 20));
   }
   function isBuffered(t) {
     for (var i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= t + 0.1 && video.buffered.end(i) > t + 0.5) return true;
@@ -703,7 +736,7 @@ var Player = (function () {
       if (isSel) { b.classList.add('selected'); selected = b; }
       b.onclick = function () {
         hls.currentLevel = idx;
-        Store.set('kickizle.quality', idx < 0 ? 'auto' : levels[idx].height);
+        Store.set(qualityKey(), idx < 0 ? 'auto' : levels[idx].height);
         closeMenu();
         updateQualityText();
       };
@@ -711,9 +744,9 @@ var Player = (function () {
     });
     // Past broadcasts: speeds in a second column (← → between the two).
     var sCol = el('speedCol'), sList = el('speedList');
-    sCol.classList.toggle('hidden', !isVod());
+    sCol.classList.toggle('hidden', legacyTV || !isVod());
     sList.innerHTML = '';
-    if (isVod()) SPEEDS.forEach(function (r) {
+    if (!legacyTV && isVod()) SPEEDS.forEach(function (r) {
       var b = document.createElement('button');
       b.className = 'menu-item focusable' + (r === speed ? ' selected' : '');
       b.textContent = r === 1 ? speedLabel(1) + '  ' + I18n.t('normalSpeed') : speedLabel(r);
@@ -741,7 +774,7 @@ var Player = (function () {
   function toggleChat() {
     if (!opts || isVod()) return;  // past broadcasts and rewind have no chat
     chatOn = !chatOn;
-    Store.set('kickizle.chat', chatOn);
+    Store.set(legacyTV ? 'kickizle.chat.legacy' : 'kickizle.chat', chatOn);
     applyChat();
     if (chatOn) Chat.connect(opts.channelId, opts.chatroomId); else Chat.disconnect();
   }
@@ -853,7 +886,7 @@ var Player = (function () {
     clearTimeout(seekTimer); pendingSeek = null; frameOnly = false; startPaused = false;
     rewindLoading = false;
     opts.kind = 'live'; opts.rewind = false; rewind = null; opts.duration = 0;
-    if (Store.get('kickizle.chat', true) && !chatOn) { chatOn = true; applyChat(); Chat.connect(opts.channelId, opts.chatroomId); }
+    if (chatEnabled() && !chatOn) { chatOn = true; applyChat(); Chat.connect(opts.channelId, opts.chatroomId); }
     el('pauseIcon').classList.add('hidden');
     applyMode();
     toast(I18n.t('backToLive'));
@@ -896,7 +929,7 @@ var Player = (function () {
     clockTimer = setInterval(updateClock, 20000);
     el('osdTime').textContent = '';
     el('osdQuality').textContent = '';
-    chatOn = !isVod() && Store.get('kickizle.chat', true);
+    chatOn = !isVod() && chatEnabled();
     applyChat();
     if (chatOn) Chat.connect(o.channelId, o.chatroomId);
     status('loadingStream', '');
@@ -1052,6 +1085,6 @@ var Player = (function () {
     toastTimer = setTimeout(function () { t.classList.add('hidden'); }, ms || 3500);
   }
 
-  return { open: open, stop: stop, preload: preload, prefetch: prefetchManifest, prefetchVod: prefetchVod, handleKey: handleKey,
+  return { legacyTV: legacyTV, open: open, stop: stop, preload: preload, prefetch: prefetchManifest, prefetchVod: prefetchVod, handleKey: handleKey,
     pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, toast: toast, isOpen: function () { return !!opts; } };
 }());

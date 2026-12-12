@@ -171,7 +171,9 @@
   var RELEASE_MS = 120000, releaseTimer = null, homeStale = false;
   function enteredPlayer() {
     clearTimeout(releaseTimer);
-    releaseTimer = setTimeout(releaseBackground, RELEASE_MS);
+    // Release browsing thumbnails before the legacy TV allocates its video buffers.
+    if (window.Player && Player.legacyTV) releaseBackground();
+    else releaseTimer = setTimeout(releaseBackground, RELEASE_MS);
   }
   function releaseBackground() {
     if (current !== 'player') return;
