@@ -651,10 +651,35 @@ var Player = (function () {
     el('osdHint').textContent = I18n.t('hintSeeking');  // while seeking, Back cancels instead of leaving
   }
   function endSeekSession() {
-    if (seekOrigin !== null && opts) el('osdHint').textContent = I18n.t(opts.rewind ? 'hintRewind' : isVod() ? 'hintVod' : 'hintLive');
+    var ended = seekOrigin !== null;
+    if (ended && opts) el('osdHint').textContent = I18n.t(opts.rewind ? 'hintRewind' : isVod() ? 'hintVod' : 'hintLive');
     seekOrigin = null;
     if (hls && savedBackBuffer !== null) hls.config.backBufferLength = savedBackBuffer;
     savedBackBuffer = null;
+    // Playing on from here: only the video around this spot is needed now.
+    if (ended) keepOnly([[video.currentTime - 10, video.currentTime + 60]]);
+  }
+  /* Seeking keeps the starting spot's video (Back returns there at once) and fetches each new spot's
+     piece. Without trimming, every spot passed on the way stayed in memory as well: 5-10 seeks at
+     1080p add up to well over 100 MB, more than a TV's video buffer holds, and playback then
+     stutters while the TV makes room. Video outside the given time windows is let go. */
+  function keepOnly(wins) {
+    if (!hls || !window.Hls || !video.buffered.length) return;
+    var cuts = [];
+    for (var i = 0; i < video.buffered.length; i++) {
+      var parts = [[video.buffered.start(i), video.buffered.end(i)]];
+      wins.forEach(function (w) {
+        var next = [];
+        parts.forEach(function (q) {
+          if (w[1] <= q[0] || w[0] >= q[1]) { next.push(q); return; }
+          if (w[0] > q[0]) next.push([q[0], w[0]]);
+          if (w[1] < q[1]) next.push([w[1], q[1]]);
+        });
+        parts = next;
+      });
+      parts.forEach(function (q) { if (q[1] - q[0] > 1) cuts.push(q); });
+    }
+    cuts.forEach(function (c) { hls.trigger(Hls.Events.BUFFER_FLUSHING, { startOffset: c[0], endOffset: c[1], type: null }); });
   }
   function cancelSeek() {
     var target = seekOrigin, resume = seekOriginPlaying;
@@ -680,6 +705,8 @@ var Player = (function () {
     if (!video.paused) { commitSeek(); return; }  // playback already resumed: never use frame-only mode
     var target = pendingSeek;
     pendingSeek = null;
+    // Keep the starting spot (for Back) and the new one; spots passed on the way are let go.
+    if (seekOrigin !== null) keepOnly([[seekOrigin - 15, seekOrigin + 45], [target - 2, target + 25]]);
     if (hls) {
       frameOnly = true;
       setFrameBuffer(true);

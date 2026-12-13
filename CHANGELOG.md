@@ -5,6 +5,22 @@ File** → `LightKickTV.wgt` from the release. Followed channels, resume points 
 
 <!-- Each release's notes on GitHub are taken from its section below (scripts/release_notes.py). -->
 
+## v1.3.2
+
+- **Older Samsung TVs (Tizen 4, 2018) no longer close when a stream starts**: on a UN50NU7100 the
+  app quit without an error as soon as playback began with hls.js 1.7.3. On Tizen 4 TVs only, the
+  app now uses hls.js 1.4.14 (the official build, bundled) with lighter settings: Auto quality up
+  to 720p (1080p can still be chosen), smaller buffers, no speed menu and no live catch-up, chat
+  off at first (it can be turned on), and the home screen's pictures let go when playback starts.
+  Newer TVs are unchanged. Contributed by tomas-barros1, who found and tested it on the TV (#2,
+  fixes #1).
+- **No more stutters after seeking several times**: while seeking, the starting spot's video is
+  kept (so Back returns there at once), but every spot passed on the way was kept in memory too,
+  and a few more seconds after OK. After 5-10 seeks at 1080p that was over 100 MB, more than the
+  TV's video buffer holds, and playback then stuttered while the TV made room. Now only the
+  starting spot and the current one are kept while seeking, and only the video around the playing
+  spot once playback continues (about 50 s, as in normal playback).
+
 ## v1.3.1
 
 - **Past broadcasts are back**: Kick stopped sending the video address in its list of a channel's

@@ -2,6 +2,31 @@
    a matching section to CHANGELOG.md. Languages missing from an entry fall back to English. */
 var WhatsNew = [
   {
+    v: '1.3.2',
+    items: {
+      en: ['Older Samsung TVs (Tizen 4, 2018 models) no longer close when a stream starts.',
+        'Playback no longer stutters after seeking a past broadcast several times.'],
+      tr: ['Eski Samsung TV\'ler (Tizen 4, 2018 modelleri) yayın açılınca artık kapanmıyor.',
+        'Geçmiş yayında birkaç kez sardıktan sonra oynatmada donmalar olmuyor.'],
+      es: ['Los televisores Samsung antiguos (Tizen 4, modelos 2018) ya no se cierran al iniciar una emisión.',
+        'La reproducción ya no se entrecorta tras avanzar varias veces en una emisión pasada.'],
+      ar: ['لم تعد أجهزة Samsung الأقدم (Tizen 4، طرازات 2018) تُغلق عند بدء البث.',
+        'لم يعد التشغيل يتقطع بعد التقديم عدة مرات في بث سابق.'],
+      pt: ['TVs Samsung antigas (Tizen 4, modelos 2018) não fecham mais ao iniciar uma transmissão.',
+        'A reprodução não trava mais depois de avançar várias vezes numa transmissão passada.'],
+      de: ['Ältere Samsung-TVs (Tizen 4, Modelle 2018) schließen sich beim Start eines Streams nicht mehr.',
+        'Nach mehrmaligem Spulen in einer vergangenen Übertragung ruckelt die Wiedergabe nicht mehr.'],
+      fr: ['Les anciens téléviseurs Samsung (Tizen 4, modèles 2018) ne se ferment plus au lancement d\'un direct.',
+        'La lecture ne saccade plus après plusieurs avances dans une diffusion passée.'],
+      ru: ['Старые телевизоры Samsung (Tizen 4, модели 2018 года) больше не закрываются при запуске эфира.',
+        'Воспроизведение больше не подтормаживает после нескольких перемоток записи.'],
+      pl: ['Starsze telewizory Samsung (Tizen 4, modele 2018) nie zamykają się już po uruchomieniu transmisji.',
+        'Odtwarzanie nie zacina się już po kilkukrotnym przewinięciu nagrania.'],
+      it: ['I vecchi TV Samsung (Tizen 4, modelli 2018) non si chiudono più all\'avvio di una diretta.',
+        'La riproduzione non scatta più dopo diversi avanzamenti in una trasmissione passata.']
+    }
+  },
+  {
     v: '1.3.1',
     items: {
       en: ['Past broadcasts show and play again (Kick changed how it lists them).'],
